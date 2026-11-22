@@ -29,11 +29,13 @@
 
 | 设备 | 下载哪个 | 大小 | 说明 |
 |---|---|---|---|
-| **安卓手机 / 平板** | `A9代驾小助手-vX.X.X.apk` | 约 3 MB | 推荐。安装时如果提示「未知来源」，允许一次即可 |
-| **Windows 电脑** | `...-便携版.exe` | 约 75 MB | 双击就能用，不装任何东西 |
-| **Windows（绿色版）** | `...-绿色版.zip` | 约 115 MB | 解压后运行里面的 exe，适合放 U 盘 |
-| **iPhone / iPad** | `A9代驾小助手-PWA版.zip` | 约 300 KB | 网页版，需要自己找个地方托管，见[下面](#iphoneipad-怎么装) |
+| **安卓手机 / 平板** | `A9Helper-vX.X.X.apk` | 约 3 MB | 推荐。安装时如果提示「未知来源」，允许一次即可 |
+| **Windows 电脑** | `A9Helper-vX.X.X-portable.exe` | 约 75 MB | 双击就能用，不装任何东西 |
+| **Windows（绿色版）** | `A9Helper-vX.X.X-portable.zip` | 约 115 MB | 解压后运行里面的 exe，适合放 U 盘 |
+| **iPhone / iPad** | `A9Helper-PWA.zip` | 约 300 KB | 网页版，需要自己找个地方托管，见[下面](#iphoneipad-怎么装) |
 
+> 附件名用英文是因为 GitHub 不支持中文文件名（会被削成 `A9.-.apk` 这种）。装到手机上显示的仍然是「A9代驾小助手」。
+>
 > 三个版本数据是相通的。手机和平板在同一 WiFi 下可以直接互传（局域网同步），不用经过任何服务器。
 
 ## 界面
@@ -133,7 +135,7 @@ A：不会。数据存在应用数据目录里，覆盖安装不影响。但**�
 
 **Q：iPhone 怎么装**
 
-1. 把 `A9代驾小助手-PWA版.zip` 解压，整份上传到一个支持 HTTPS 的静态托管（GitHub Pages / Cloudflare Pages / 腾讯云静态托管都行）
+1. 把 `A9Helper-PWA.zip` 解压，整份上传到一个支持 HTTPS 的静态托管（GitHub Pages / Cloudflare Pages / 腾讯云静态托管都行）
 2. iPhone 用 **Safari**（必须是 Safari）打开那个网址
 3. 等页面完全加载后，点底部「分享」→「添加到主屏幕」
 
