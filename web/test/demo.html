@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>A9代驾小助手 · 预览</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">A9</div>
+      <div class="brand-text"><div class="brand-name">A9代驾小助手</div><div class="brand-sub">NITRO LEDGER</div></div>
+    </div>
+    <nav class="nav" id="sideNav">
+      <a class="nav-item" data-tab="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>总览</span></a>
+      <a class="nav-item" data-tab="orders"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>订单</span></a>
+      <a class="nav-item" data-tab="customers"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg><span>客户</span></a>
+      <a class="nav-item" data-tab="stats"><svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span>统计</span></a>
+      <a class="nav-item" data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></a>
+    </nav>
+    <div class="sidebar-foot"><div class="hint">数据仅保存在本机<br><b>不联网 · 不上传 · 不存账号</b></div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div><h1 id="pageTitle">总览</h1><div class="sub" id="pageSub">今天也在冲分</div></div>
+      <div class="topbar-spacer"></div>
+      <button class="btn btn-primary" data-act="new-order"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>记一单</span></button>
+    </header>
+    <div class="view" id="view"></div>
+  </main>
+  <nav class="tabbar" id="tabbar">
+    <a data-tab="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>总览</span></a>
+    <a data-tab="orders"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>订单</span></a>
+    <a data-tab="customers"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg><span>客户</span></a>
+    <a data-tab="stats"><svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span>统计</span></a>
+    <a data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>设置</span></a>
+  </nav>
+</div>
+<div class="modal-root" id="modalRoot"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+  /* 演示页用独立的存储键，每次打开都重置，绝不污染正式数据 */
+  window.__LEDGER_KEY__ = 'nitro-ledger-demo';
+  try { localStorage.removeItem('nitro-ledger-demo'); } catch (e) {}
+</script>
+<script src="../assets/js/store.js"></script>
+<script>
+(function(){
+  if (Store.orders().length) return;  var d = new Date();
+  function iso(dt){ return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0'); }
+  function ago(n){ var x=new Date(d.getFullYear(),d.getMonth(),d.getDate()-n); return iso(x); }
+  function later(n){ return ago(-n); }
+  var rows = [
+    ['阿伟','iOS','多人上冲分','','钻石','传奇',288,50,true,'done',ago(1),''],
+    ['阿伟','iOS','杯赛','三档','','',120,0,true,'done',ago(9),''],
+    ['小林','安卓','多人下冲分','','职业','大师',60,0,false,'doing',ago(1),later(2)],
+    ['老陈','iOS','特赛巅峰赛','五档','','',450,80,false,'todo',ago(3),later(-1)],
+    ['王姐','安卓','多人上冲分','','白金','钻石',199,0,true,'done',ago(6),''],
+    ['阿伟','iOS','活动代肝','','','',88,0,true,'doing',ago(0),later(0)],
+    ['小林','安卓','周末爆冲','二档','','',35,0,true,'done',ago(20),''],
+    ['大鹏','iOS','大奖赛','一档','','',160,0,true,'done',ago(35),''],
+    ['王姐','安卓','卡擂台','','','',320,0,false,'done',ago(45),''],
+    ['大鹏','iOS','多人上冲分','','精英','宗师',260,0,true,'done',ago(50),''],
+    ['小林','安卓','速度爆发代肝','','','',75,0,true,'done',ago(63),''],
+    ['阿伟','iOS','寻车巅峰赛','四档','','',150,0,true,'done',ago(70),'']
+  ];
+  rows.forEach(function(r){
+    Store.addOrder({customer:r[0],platform:r[1],service:r[2],tier:r[3],rankFrom:r[4],rankTo:r[5],amount:r[6],tip:r[7],received:r[8]?(r[6]+r[7]):0,status:r[9],date:r[10],due:r[11]});
+  });
+  // 给安卓单补渠道，方便看效果
+  var chs = ['华为','小米','vivo','九游','B站'];
+  Store.orders().filter(function(o){return o.platform==='安卓';}).forEach(function(o,i){
+    Store.updateOrder(o.id, { channel: chs[i % chs.length] });
+  });
+  // 部分收款 + 客户标记
+  var paidOnes = Store.orders().filter(function(o){return o.received>0;});
+  if (paidOnes[0]) Store.updateOrder(paidOnes[0].id, { received: Math.round(paidOnes[0].amount/2) });
+  Store.setCustomerMeta('阿伟',{pinned:true, watch:false, tags:['每周杯赛','包月客户']});
+  Store.setCustomerMeta('老陈',{watch:true, tags:['先打后付']});
+  Store.setCustomerMeta('王姐',{tags:['每周擂台']});
+  Store.saveTemplate({service:'杯赛', tier:'三档', amount:128});
+  Store.saveTemplate({service:'多人上冲分', tier:'', amount:288});
+  // 安卓老客（演示「默认端」用）
+  Store.addOrder({customer:'安卓老客',platform:'安卓',channel:'华为',service:'杯赛',tier:'三档',amount:128,status:'done',date:'2026-11-03'});
+  Store.addOrder({customer:'安卓老客',platform:'安卓',channel:'华为',service:'擂台',amount:88,status:'done',date:'2026-11-06'});
+  Store.addOrder({customer:'安卓老客',platform:'iOS',service:'杯赛',amount:100,status:'done',date:'2026-11-07'});
+  // 置顶一单 + 客户联系方式
+  var anyO = Store.orders()[3];
+  if (anyO) Store.toggleOrderPin(anyO.id);
+  Store.setCustomerMeta('阿伟',{phone:'13812345678', wechat:'awei_a9', qq:'88661234', account:'awei_a9_1990', pwd:'Nitro2026'});
+  Store.setCustomerMeta('老陈',{phone:'13900001111'});
+  Store.setCustomerMeta('阿伟',{note:'付款干脆，喜欢自己选车，周末才上线'});
+  Store.setCustomerMeta('老陈',{note:'要开发票，月底统一结'});
+})();
+</script>
+<script src="../assets/js/charts.js"></script>
+<script src="../assets/js/app.js"></script>
+<script>
+(function(){
+  var p = new URLSearchParams(location.search);
+  var t = p.get('t');
+  if (t) { var el = document.querySelector('.nav-item[data-tab="' + t + '"]'); if (el) el.click(); }
+  if (p.get('m')) { var b = document.querySelector('[data-act="new-order"]'); if (b) b.click(); }
+  if (p.get('c')) { var cd = document.querySelector('.cust-card'); if (cd) cd.click(); }
+  if (p.get('more')) { var mt = document.getElementById('moreToggle'); if (mt) mt.click(); }
+  if (p.get('s')) { var sc = document.querySelector('#orderList [data-act="status-menu"]'); if (sc) sc.click(); }
+  if (p.get('pickcust')) {
+    setTimeout(function () {
+      var ci = document.getElementById('f_customer');
+      if (ci) {
+        ci.value = p.get('pickcust');
+        ci.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }, 250);
+  }
+  if (p.get('plat')) {
+    setTimeout(function () {
+      var ps = document.getElementById('f_platform');
+      if (ps) { ps.value = p.get('plat'); ps.dispatchEvent(new Event('change', { bubbles: true })); }
+    }, 150);
+  }
+  if (p.get('cust')) {
+    setTimeout(function () {
+      var c = document.querySelector('.cust-card');
+      if (c) c.click();
+    }, 200);
+  }
+  if (p.get('stmt')) {
+    setTimeout(function () {
+      var b = document.querySelector('[data-act="statement"]');
+      if (b) b.click();
+    }, 500);
+  }
+  if (p.get('rip')) {
+    var st = document.createElement('style');
+    st.textContent = '.ripple-wave{animation:none !important;transform:scale(.62) !important;opacity:.85 !important;}';
+    document.head.appendChild(st);
+    setTimeout(function () {
+      var targets = p.get('rip') === 'row'
+        ? document.querySelectorAll('#orderList .order-row')
+        : [document.querySelector('[data-act="new-order"]')];
+      Array.prototype.forEach.call(targets, function (t, i) {
+        if (!t) return;
+        var r = t.getBoundingClientRect();
+        t.dispatchEvent(new PointerEvent('pointerdown', {
+          bubbles: true, clientX: r.left + r.width * 0.32, clientY: r.top + r.height / 2
+        }));
+      });
+    }, 250);
+  }
+  if (p.get('pick')) { var pc = document.querySelector('[data-act="pick-service"][data-v="' + p.get('pick') + '"]'); if (pc) pc.click(); }
+  if (p.get('debug')) {
+    setTimeout(function () {
+      var vw = document.documentElement.clientWidth;
+      var lines = ['vw=' + vw + ' scrollW=' + document.documentElement.scrollWidth + ' bodyScrollW=' + document.body.scrollWidth];
+      var bad = [];
+      document.querySelectorAll('*').forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.width > vw + 1 || r.right > vw + 1) {
+          bad.push(el.tagName + '.' + (el.className.baseVal !== undefined ? el.className.baseVal : el.className) +
+            ' w=' + Math.round(r.width) + ' right=' + Math.round(r.right));
+        }
+      });
+      lines.push('oversized(' + bad.length + '):');
+      lines = lines.concat(bad.slice(0, 40));
+      var pre = document.createElement('pre');
+      pre.id = 'dbg';
+      pre.textContent = lines.join('\n');
+      pre.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:#000;color:#0f0;font-size:9px;max-width:100%;white-space:pre-wrap';
+      document.body.appendChild(pre);
+    }, 500);
+  }
+})();
+</script>
+</body>
+</html>

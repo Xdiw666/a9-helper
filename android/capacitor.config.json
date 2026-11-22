@@ -1,0 +1,13 @@
+{
+  "appId": "com.nitroledger.app",
+  "appName": "A9代驾小助手",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
