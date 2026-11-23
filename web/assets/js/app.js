@@ -2178,7 +2178,9 @@
         '<div style="min-width:0"><div class="set-t">' + esc(r.customer) + ' · ' + esc(r.service || '代打') +
         (r.tier ? ' · ' + esc(r.tier) : '') + '</div>' +
         '<div class="set-s">' + repeatLabel(r.every) + ' · ¥' + money(r.amount) +
-        ' · 下次 ' + esc(r.nextDate) + ' · 已生成 ' + r.count + ' 单' +
+        ' · 下次 ' + esc(r.nextDate) +
+        (r.nextDate && r.nextDate <= todayStr() && !r.paused ? ' <b style="color:var(--accent)">（到了，待生成）</b>' : '') +
+        ' · 已生成 ' + r.count + ' 单' +
         (r.paused ? ' · <b style="color:var(--amber)">已暂停</b>' : '') + '</div></div>' +
         '<div class="spacer"></div>' +
         '<button class="btn btn-sm" data-act="rep-next" data-id="' + esc(r.id) + '">生成下一单</button>' +
@@ -3644,11 +3646,24 @@
   applySafeArea();
   try { Store.autoSnapshot(); } catch (e) { /* 快照失败不影响使用 */ }
 
-  var spawnedN = 0;
-  try {
-    var spawned = Store.spawnRecurring();
-    spawnedN = spawned ? spawned.length : 0;
-  } catch (e) { spawnedN = 0; }
+  /* ---------------- 周期单 ----------------
+     原来只在启动时检查一次。App 挂在后台没被系统回收的话，
+     进程不会重新初始化，跨天就永远不会出单 —— 表现为「到了该出的日子却没反应」。
+     这里统一成一个函数，启动 / 回到前台 / 切回页面 / 定时 都触发。 */
+  function checkRecurring(silent) {
+    var made = [];
+    try { made = Store.spawnRecurring() || []; } catch (e) { made = []; }
+    if (!made.length) return 0;
+    if (silent) return made.length;
+    // 正在填表单时不要重绘，免得把用户输入冲掉；只提示
+    var root = $('#modalRoot');
+    var modalOpen = root && root.classList.contains('on');
+    if (!modalOpen) { try { render(); } catch (e) { } }
+    toast('按周期自动生成了 ' + made.length + ' 单', true);
+    return made.length;
+  }
+
+  var spawnedN = checkRecurring(true);
   /* ---------------- 安卓原生返回键 ---------------- */
   function setupBackButton() {
     var Cap = window.Capacitor;
@@ -3692,4 +3707,23 @@
       toast('按周期自动生成了 ' + spawnedN + ' 单', true);
     }, 700);
   }
+
+  /* ---------------- 周期单补检查 ----------------
+     App 回到前台（安卓/桌面）或页面切回可见时，重新查一次；
+     另外每 30 分钟兜底一次，防止一直亮屏挂着跨过零点。 */
+  (function watchRecurring() {
+    var Cap = window.Capacitor;
+    var AppP = Cap && Cap.Plugins && Cap.Plugins.App;
+    if (AppP && AppP.addListener) {
+      AppP.addListener('appStateChange', function (st) {
+        if (st && st.isActive) checkRecurring(false);
+      });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) checkRecurring(false);
+    });
+    setInterval(function () {
+      if (!document.hidden) checkRecurring(false);
+    }, 30 * 60 * 1000);
+  })();
 })();
