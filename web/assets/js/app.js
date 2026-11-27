@@ -896,6 +896,102 @@
     if (el) el.focus();
   }
 
+  /* ==========================================================
+     快速记一单：只需要一个金额，客户名/代打内容之后再补
+     ========================================================== */
+  var quickAmt = '';
+
+  /** 最近用得多的小额做成快捷块；不够就用常见价兜底 */
+  function frequentAmounts() {
+    var cnt = {};
+    Store.orders().slice().sort(function (a, b) {
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    }).slice(0, 60).forEach(function (o) {
+      if (isPendingOrder(o)) return;
+      var t = totalOf(o);
+      if (t > 0) cnt[t] = (cnt[t] || 0) + 1;
+    });
+    var out = Object.keys(cnt).map(function (k) { return { v: +k, n: cnt[k] }; })
+      .sort(function (a, b) { return b.n - a.n || b.v - a.v; })
+      .slice(0, 4).map(function (x) { return x.v; });
+    [20, 50, 100, 200].forEach(function (v) {
+      if (out.length < 4 && out.indexOf(v) < 0) out.push(v);
+    });
+    return out.slice(0, 4);
+  }
+
+  function renderQuickAmount() {
+    var num = $('#qkNum');
+    var go = $('#qkGo');
+    if (!num) return;
+    var shown = quickAmt === '' ? '0' : quickAmt;
+    if (shown !== num.textContent) {
+      num.textContent = shown;
+      num.classList.remove('bump');
+      void num.offsetWidth;   // 强制重排，让动效每次都重新播
+      num.classList.add('bump');
+    }
+    num.classList.toggle('zero', shown === '0');
+    var v = Math.round((parseFloat(quickAmt) || 0) * 100) / 100;
+    if (go) {
+      go.disabled = v <= 0;
+      go.textContent = v > 0 ? '记下 ¥' + money(v) : '记下这一单';
+    }
+  }
+
+  function quickPush(k) {
+    if (k === 'del') {
+      quickAmt = quickAmt.slice(0, -1);
+    } else if (k === '.') {
+      if (quickAmt.indexOf('.') >= 0) return;
+      if (!quickAmt) quickAmt = '0';
+      quickAmt += '.';
+    } else {
+      var parts = quickAmt.split('.');
+      if (parts.length > 1) {
+        if (parts[1].length >= 2) return;   // 最多两位小数
+      } else if (parts[0].length >= 6) {
+        return;                              // 整数最多六位
+      }
+      if (quickAmt === '0') quickAmt = '';
+      quickAmt += k;
+    }
+    renderQuickAmount();
+  }
+
+  function openQuickOrder() {
+    quickAmt = '';
+    var chips = frequentAmounts();
+    var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'];
+    var keysHTML = keys.map(function (k) {
+      if (k === 'del') {
+        return '<button type="button" class="qk-key fn" data-k="del" aria-label="退格">' +
+          '<svg viewBox="0 0 24 24"><path d="M21 5H9.5L3.5 12l6 7H21a1 1 0 001-1V6a1 1 0 00-1-1z"/>' +
+          '<path d="M17.5 9.5l-5 5M12.5 9.5l5 5"/></svg></button>';
+      }
+      return '<button type="button" class="qk-key" data-k="' + k + '">' + k + '</button>';
+    }).join('');
+
+    openModal(
+      '<div class="qk-wrap">' +
+      '<div class="qk-bar"></div>' +
+      '<div class="qk-top"><h3>快速记一单</h3><div class="spacer"></div>' +
+      '<button type="button" class="close" data-act="close-modal" aria-label="关闭">' +
+      '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="qk-amt"><span class="qk-cur">¥</span><span class="qk-num zero" id="qkNum">0</span></div>' +
+      '<div class="qk-tip" id="qkTip">只填金额就行，客户名和代打内容之后再补</div>' +
+      '<div class="qk-chips">' + chips.map(function (v) {
+        return '<button type="button" class="qk-chip" data-amt="' + v + '">¥' + money(v) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="qk-keys">' + keysHTML + '</div>' +
+      '<button type="button" class="qk-go" id="qkGo" data-act="quick-save" disabled>记下这一单</button>' +
+      '</div>'
+    );
+    var m = document.querySelector('#modalRoot .modal');
+    if (m) m.classList.add('modal-quick');
+    renderQuickAmount();
+  }
+
   function orderRowHTML(o) {
     var t = totalOf(o);
     var recv = receivedOf(o);
@@ -922,7 +1018,9 @@
         (isPartPaid(o) ? '欠 ¥' + money(unpaid) : '未收') + '</span>';
     }
     return '<div class="order-row order-grid' + (o.pinned ? ' is-pinned' : '') + '" data-act="open-order" data-id="' + o.id + '">' +
-      '<div class="or-main"><div class="or-name">' + esc(o.customer) +
+      '<div class="or-main"><div class="or-name">' + (o.customer === '未命名客户'
+        ? '<span class="or-unnamed" title="还没填客户名，点这一单补上">未命名</span>'
+        : esc(o.customer)) +
       (o.repeat ? ' <span class="chip soft" title="' + repeatLabel(o.repeat.every) + '自动生成">' + repeatLabel(o.repeat.every) + '</span>' : '') +
       (isPending ? ' <span class="chip amber" title="还没定价，结算后填金额">待结算</span>' : '') +
       (payChips ? ' ' + payChips : '') + dueTxt + '</div>' +
@@ -2753,12 +2851,55 @@
       return;
     }
 
+    /* 快速记单：数字键盘和金额块没有 data-act，先于动作分发处理 */
+    var qkKey = e.target.closest('.qk-key');
+    if (qkKey) {
+      quickPush(qkKey.getAttribute('data-k'));
+      return;
+    }
+    var qkChip = e.target.closest('.qk-chip');
+    if (qkChip) {
+      quickAmt = String(qkChip.getAttribute('data-amt') || '');
+      renderQuickAmount();
+      return;
+    }
+
     var el = e.target.closest('[data-act]');
     if (!el) return;
     var act = el.getAttribute('data-act');
     var id = el.getAttribute('data-id');
 
     switch (act) {
+      case 'quick-order':
+        openQuickOrder();
+        break;
+
+      case 'quick-save': {
+        var qv = Math.round((parseFloat(quickAmt) || 0) * 100) / 100;
+        if (!qv || qv <= 0) { toast('先填个金额'); break; }
+        // 平台/渠道沿用上一单，省得全部落到默认值上，把平台统计弄歪
+        var qLast = Store.orders().slice().sort(function (a, b) {
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        })[0];
+        Store.addOrder({
+          customer: '',
+          amount: qv,
+          status: 'doing',
+          date: todayStr(),
+          service: '',
+          platform: (qLast && qLast.platform) || 'iOS',
+          channel: (qLast && qLast.channel) || ''
+        });
+        quickAmt = '';
+        closeModal();
+        // 记完直接落到订单页，能立刻看到这一单
+        var qTab = document.querySelector('#tabbar [data-tab="orders"]');
+        if (qTab && ui.tab !== 'orders') qTab.click();
+        else render();
+        toast('已记 ¥' + money(qv) + '，点这单可以补客户名', true);
+        break;
+      }
+
       case 'new-order':
         openOrderForm(null);
         break;

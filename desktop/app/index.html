@@ -10,7 +10,10 @@
 <title>A9代驾小助手</title>
 <link rel="manifest" href="site.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon.png">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
+<meta name="apple-mobile-web-app-title" content="A9代驾">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
@@ -66,6 +69,9 @@
         <div class="sub" id="pageSub">今天也在冲分</div>
       </div>
       <div class="topbar-spacer"></div>
+      <button class="btn btn-quick" data-act="quick-order" title="快速记一单（只填金额）" aria-label="快速记一单">
+        <svg viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+      </button>
       <button class="btn btn-primary" data-act="new-order">
         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         <span>记一单</span>
@@ -91,5 +97,22 @@
 <script src="assets/js/store.js"></script>
 <script src="assets/js/charts.js"></script>
 <script src="assets/js/app.js"></script>
+<script>
+/* 注册离线缓存：装到主屏幕后断网也能用 */
+if ('serviceWorker' in navigator) {
+  var hadController = !!navigator.serviceWorker.controller;
+  // 新版本接管后自动刷新一次，免得一直看到旧界面
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!hadController) { hadController = true; return; }  // 首次安装，不刷新
+    location.reload();
+  });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      // 打开时顺手检查一下有没有新版本
+      setTimeout(function () { try { reg.update(); } catch (e) { } }, 1500);
+    }).catch(function () { /* 忽略：部分浏览器/隐私模式不支持 */ });
+  });
+}
+</script>
 </body>
 </html>

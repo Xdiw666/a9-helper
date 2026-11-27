@@ -516,6 +516,19 @@ a.btn{text-decoration:none;}
 .btn-ghost{background:transparent;}
 .btn-danger{color:#ff9aa8;border-color:rgba(255,77,106,.35);background:rgba(255,77,106,.10);}
 .btn-danger:hover{background:rgba(255,77,106,.2);}
+/* 快速记单入口：顶栏闪电按钮，比「记一单」轻，但要有存在感 */
+.btn-quick{
+  width:38px;height:38px;padding:0;border-radius:11px;
+  border:1px solid rgba(255,106,26,.34);
+  background:linear-gradient(180deg,rgba(255,106,26,.17),rgba(255,106,26,.06));
+  color:var(--accent-2);
+}
+.btn-quick:hover{
+  background:rgba(255,106,26,.24);border-color:rgba(255,106,26,.55);color:#fff;
+  box-shadow:0 6px 18px rgba(255,106,26,.22);
+}
+.btn-quick:active{transform:scale(.94);}
+.btn-quick svg{width:17px;height:17px;fill:currentColor;stroke:none;}
 .btn-sm{height:31px;padding:0 11px;font-size:12.5px;border-radius:8px;}
 .btn-block{width:100%;}
 
@@ -858,6 +871,81 @@ a.btn{text-decoration:none;}
 }
 .modal-f .left{margin-right:auto;}
 
+/* ---------- 快速记单面板 ---------- */
+.modal.modal-quick{
+  max-width:392px;
+  background:linear-gradient(180deg,#18202c 0%,#0b1118 64%);
+  box-shadow:0 34px 90px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.07);
+}
+.qk-wrap{display:flex;flex-direction:column;padding:6px 18px 18px;}
+.qk-bar{
+  width:38px;height:4px;border-radius:99px;margin:0 auto 12px;
+  background:rgba(255,255,255,.15);
+}
+.qk-top{display:flex;align-items:center;gap:10px;}
+.qk-top h3{margin:0;font-size:15px;font-weight:650;letter-spacing:.2px;}
+.qk-top .spacer{flex:1;}
+.qk-top .close{
+  width:30px;height:30px;border-radius:9px;border:0;background:transparent;
+  color:var(--dim-2);display:inline-flex;align-items:center;justify-content:center;
+  transition:.14s;padding:0;
+}
+.qk-top .close:hover{background:rgba(255,255,255,.08);color:var(--text);}
+.qk-top .close svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;}
+
+.qk-amt{
+  display:flex;align-items:baseline;justify-content:center;gap:7px;
+  padding:18px 0 4px;
+}
+.qk-cur{font-size:19px;font-weight:600;color:var(--accent);transform:translateY(-6px);}
+.qk-num{
+  font-family:var(--mono);font-size:54px;line-height:1;font-weight:600;
+  letter-spacing:-1.5px;color:var(--text);
+  font-variant-numeric:tabular-nums;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.qk-num.zero{color:rgba(255,255,255,.22);}
+.qk-num.bump{animation:qkBump .17s cubic-bezier(.3,.9,.3,1);}
+@keyframes qkBump{0%{transform:scale(1)}42%{transform:scale(1.055)}100%{transform:scale(1)}}
+.qk-tip{
+  text-align:center;font-size:11.5px;color:var(--dim-2);
+  margin:8px 0 13px;min-height:15px;line-height:1.4;
+}
+.qk-chips{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;margin-bottom:14px;}
+.qk-chip{
+  height:30px;padding:0 13px;border-radius:99px;
+  border:1px solid rgba(255,106,26,.26);background:rgba(255,106,26,.075);
+  color:var(--accent-2);font-size:12.5px;font-weight:600;
+  font-family:var(--mono);letter-spacing:.2px;transition:.14s;
+}
+.qk-chip:hover{background:rgba(255,106,26,.17);border-color:rgba(255,106,26,.45);}
+.qk-chip:active{transform:scale(.95);}
+.qk-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:13px;}
+.qk-key{
+  height:52px;border-radius:13px;
+  border:1px solid var(--line);background:rgba(255,255,255,.045);
+  color:var(--text);font-family:var(--mono);font-size:21px;font-weight:550;
+  transition:.1s;user-select:none;-webkit-user-select:none;
+}
+.qk-key:hover{background:rgba(255,255,255,.085);border-color:var(--line-2);}
+.qk-key:active{transform:scale(.955);background:rgba(255,255,255,.13);}
+.qk-key.fn{color:var(--dim);display:inline-flex;align-items:center;justify-content:center;}
+.qk-key.fn svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;}
+.qk-go{
+  width:100%;height:52px;border-radius:14px;border:0;
+  background:linear-gradient(135deg,#ff9350,#ff5b1a);
+  color:#170a03;font-size:16px;font-weight:700;letter-spacing:.3px;
+  box-shadow:0 10px 26px rgba(255,106,26,.30), inset 0 1px 0 rgba(255,255,255,.4);
+  transition:.14s;
+}
+.qk-go:hover{background:linear-gradient(135deg,#ffa66c,#ff6a1a);box-shadow:0 12px 30px rgba(255,106,26,.4);}
+.qk-go:active{transform:translateY(1px);}
+.qk-go[disabled]{
+  background:rgba(255,255,255,.06);color:rgba(255,255,255,.3);
+  box-shadow:none;cursor:default;
+}
+.qk-go[disabled]:active{transform:none;}
+
 /* 表单 */
 .field{margin-bottom:9px;position:relative;}
 .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
@@ -985,6 +1073,12 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
 .pending-btn.on{color:#1b0b02;background:var(--accent);border:1px solid var(--accent);}
 .or-pending{font-size:12px;color:var(--amber);font-weight:600;letter-spacing:.5px;}
 .or-result{color:var(--accent-2);font-weight:550;}
+/* 快速记单留下的未命名单：虚线提示待补 */
+.or-unnamed{
+  color:var(--dim-2);font-weight:500;
+  border-bottom:1px dashed rgba(255,255,255,.34);
+  padding-bottom:1px;
+}
 /* 列表里直接填成绩的小按钮 */
 .or-result-btn{
   display:inline-flex;align-items:center;vertical-align:baseline;
@@ -1130,6 +1224,11 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   .mini-row:active,.alert-item:active{background:rgba(255,255,255,.045);}
   .modal-root{padding:0;align-items:flex-end;backdrop-filter:none;background:rgba(3,5,8,.82);}
   .modal{max-width:100%;max-height:92vh;border-radius:18px 18px 0 0;}
+  /* 快速记单：底部 sheet，给安全区留位 */
+  .modal.modal-quick{max-width:100%;border-radius:20px 20px 0 0;}
+  .qk-wrap{padding-bottom:calc(16px + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom)));}
+  .qk-key{height:54px;}
+  .qk-num{font-size:48px;}
   .modal-f{padding-bottom:calc(11px + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom)));}
   /* 手机上保留两列：金额/加急、段位这种短字段不该各占一行 */
   .field-row{gap:10px;}
