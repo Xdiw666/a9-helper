@@ -1079,6 +1079,8 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   border-bottom:1px dashed rgba(255,255,255,.34);
   padding-bottom:1px;
 }
+/* 平台留空的快速单 */
+.or-meta .plat.is-empty{color:var(--dim-2);}
 /* 列表里直接填成绩的小按钮 */
 .or-result-btn{
   display:inline-flex;align-items:center;vertical-align:baseline;

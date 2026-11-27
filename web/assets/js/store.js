@@ -275,7 +275,8 @@
       var o = {
         id: uid(),
         customer: String(data.customer || '').trim() || '未命名客户',
-        platform: data.platform || 'iOS',
+        // 传 null/undefined 才用默认值；明确传空串表示「还没选」
+        platform: data.platform == null ? 'iOS' : String(data.platform).trim(),
         channel: String(data.channel || '').trim(),
         service: String(data.service || '').trim(),
         rankFrom: String(data.rankFrom || '').trim(),

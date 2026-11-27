@@ -785,7 +785,8 @@
         '<span style="font-size:13.5px;font-weight:600">' + esc(o.customer) + '</span>' +
         statusChip(o) + (unpaidOf(o) > 0 ? '<span class="chip unpaid">欠 ¥' + money(unpaidOf(o)) + '</span>' : '') +
         '</div>' +
-        '<div class="or-sub" style="margin-top:3px">' + esc(o.service || '代打') + tierTag(o.tier) + ' · ' + esc(o.platform) +
+        '<div class="or-sub" style="margin-top:3px">' + esc(o.service || '代打') + tierTag(o.tier) +
+        (o.platform ? ' · ' + esc(o.platform) : '') +
         (o.result ? ' · ' + esc(o.result) : '') +
         (isPendingOrder(o) ? ' · 待结算' : '') + '</div>' +
         rankTxt +
@@ -1030,7 +1031,8 @@
       ' data-act="edit-result" data-id="' + o.id + '" title="点一下填成绩">' +
       (o.result ? esc(o.result) : '+ 成绩') + '</button>' +
       (o.note ? '<span class="sep">·</span>' + esc(o.note) : '') + '</div></div>' +
-      '<div class="or-meta"><span class="plat">' + esc(o.platform) + (o.channel ? ' · ' + esc(o.channel) : '') + '</span>' + mdLabel(o.date) + '</div>' +
+      '<div class="or-meta"><span class="plat' + (o.platform ? '' : ' is-empty') + '">' +
+      esc(o.platform || '未填') + (o.channel ? ' · ' + esc(o.channel) : '') + '</span>' + mdLabel(o.date) + '</div>' +
       '<div class="or-status">' + statusChip(o) + '</div>' +
       '<div class="or-amount is-tap ' + (t > 0 ? '' : 'muted') + '" data-act="' + (isPending ? 'open-settle' : 'pay-panel') + '" data-id="' + o.id + '"' +
       ' title="' + (isPending ? '点这里填金额结算' : '点这里记一笔收款') + '">' +
@@ -1225,7 +1227,8 @@
       return '<div class="cust-order-row">' +
         '<div class="cor-main" data-act="open-order" data-id="' + o.id + '">' +
         '<div style="font-size:13px;font-weight:550">' + esc(o.service || '代打') + tierTag(o.tier) + '</div>' +
-        '<div style="font-size:11.5px;color:var(--dim-2);margin-top:2px">' + esc(o.date) + ' · ' + esc(o.platform) + (o.channel ? ' · ' + esc(o.channel) : '') + '</div></div>' +
+        '<div style="font-size:11.5px;color:var(--dim-2);margin-top:2px">' + esc(o.date) +
+        (o.platform ? ' · ' + esc(o.platform) : '') + (o.channel ? ' · ' + esc(o.channel) : '') + '</div></div>' +
         statusChip(o) +
         '<div style="width:74px;text-align:right;font-family:var(--mono);font-size:13.5px;font-weight:600">¥' + money(totalOf(o)) + '</div>' +
         '<button class="icon-btn" title="再来一单" data-act="clone-order" data-id="' + o.id + '">' +
@@ -2408,9 +2411,10 @@
     /* 价格待定：先把单记下，等比赛结算了再定价 */
     var isPending = isNew ? false : isPendingOrder(d);
 
-    var platOpts = s.platforms.map(function (p) {
-      return '<option value="' + esc(p) + '"' + (d.platform === p ? ' selected' : '') + '>' + esc(p) + '</option>';
-    }).join('');
+    var platOpts = (d.platform ? '' : '<option value="" selected>未选</option>') +
+      s.platforms.map(function (p) {
+        return '<option value="' + esc(p) + '"' + (d.platform === p ? ' selected' : '') + '>' + esc(p) + '</option>';
+      }).join('');
 
     var chOpts = '<option value="">未选</option>' + Store.channels().map(function (c) {
       return '<option value="' + esc(c) + '"' + (d.channel === c ? ' selected' : '') + '>' + esc(c) + '</option>';
@@ -2440,9 +2444,11 @@
       '<input type="hidden" id="f_status" value="' + esc(d.status) + '">' +
       '<input type="hidden" id="f_pending" value="' + (isPending ? '1' : '') + '">' +
 
-      '<div class="field"><label>客户昵称<span class="req">*</span></label>' +
+      '<div class="field"><label>客户昵称' + (d.customer === '未命名客户' ? '' : '<span class="req">*</span>') + '</label>' +
       '<input class="inp" id="f_customer" autocomplete="off" autocapitalize="off" spellcheck="false"' +
-      ' placeholder="输入昵称，新客户会自动建档" value="' + esc(d.customer) + '">' +
+      ' data-unnamed="' + (d.customer === '未命名客户' ? '1' : '') + '"' +
+      ' placeholder="' + (d.customer === '未命名客户' ? '还没填，之后可以再补' : '输入昵称，新客户会自动建档') + '"' +
+      ' value="' + esc(d.customer === '未命名客户' ? '' : d.customer) + '">' +
       '<div class="sug" id="custSug"></div></div>' +
 
       '<div class="form-line">' +
@@ -2533,7 +2539,10 @@
     var customer = (($('#f_customer') || {}).value || '').trim();
     var amountRaw = ($('#f_amount') || {}).value || '';
     var tipRaw = ($('#f_tip') || {}).value || '';
-    if (!customer) { toast('客户昵称不能空'); return; }
+    // 快速记单留下的空名字：允许继续空着，保持「未命名客户」
+    var wasUnnamed = $('#f_customer') && $('#f_customer').getAttribute('data-unnamed') === '1';
+    if (!customer && !wasUnnamed) { toast('客户昵称不能空'); return; }
+    if (!customer && wasUnnamed) customer = '未命名客户';
 
     var pendingNow = ($('#f_pending') || {}).value === '1';
 
@@ -2558,7 +2567,8 @@
     if (received < 0) { toast('已收金额不能是负数'); return; }
     if (received > total) received = total;
 
-    var platform = ($('#f_platform') || {}).value || 'iOS';
+    // 平台允许为空（快速记单没选平台），不要偷偷兜底成 iOS
+    var platform = ($('#f_platform') || {}).value || '';
 
     var data = {
       customer: customer,
@@ -2877,18 +2887,15 @@
       case 'quick-save': {
         var qv = Math.round((parseFloat(quickAmt) || 0) * 100) / 100;
         if (!qv || qv <= 0) { toast('先填个金额'); break; }
-        // 平台/渠道沿用上一单，省得全部落到默认值上，把平台统计弄歪
-        var qLast = Store.orders().slice().sort(function (a, b) {
-          return (b.createdAt || 0) - (a.createdAt || 0);
-        })[0];
+        // 只记金额：平台、渠道、客户名都留空，之后补的时候再填
         Store.addOrder({
           customer: '',
           amount: qv,
           status: 'doing',
           date: todayStr(),
           service: '',
-          platform: (qLast && qLast.platform) || 'iOS',
-          channel: (qLast && qLast.channel) || ''
+          platform: '',
+          channel: ''
         });
         quickAmt = '';
         closeModal();
