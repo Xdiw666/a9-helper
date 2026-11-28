@@ -715,15 +715,29 @@
       '</div>';
 
     /* 提醒 */
-    var overdue = orders.filter(function (o) { return o.status !== 'done' && o.due && o.due < today; });
+    // 待定（还没定价）的单单独拎出来，不管它是什么状态，都得处理
+    var pendingOnes = orders.filter(function (o) { return isPendingOrder(o); });
+    var overdue = orders.filter(function (o) {
+      return !isPendingOrder(o) && o.status !== 'done' && o.due && o.due < today;
+    });
     var dueSoon = orders.filter(function (o) {
-      if (o.status === 'done' || !o.due) return false;
+      if (isPendingOrder(o) || o.status === 'done' || !o.due) return false;
       var d = dayDiff(o.due, today);
       return d !== null && d >= 0 && d <= 3;
     });
-    var owedDone = orders.filter(function (o) { return o.status === 'done' && unpaidOf(o) > 0; });
+    var owedDone = orders.filter(function (o) {
+      return !isPendingOrder(o) && o.status === 'done' && unpaidOf(o) > 0;
+    });
 
     var alerts = '';
+    pendingOnes.forEach(function (o) {
+      alerts += '<div class="alert-item" data-act="open-settle" data-id="' + o.id + '">' +
+        '<div class="alert-ico amber">?</div><div class="alert-main">' +
+        '<div class="alert-t">' + esc(o.customer) + ' 这单还没定价</div>' +
+        '<div class="alert-s">' + esc(o.date) + ' · ' + esc(o.service || '代打') +
+        (o.result ? ' · ' + esc(o.result) : '') + '</div></div>' +
+        '<span class="chip amber">填金额</span></div>';
+    });
     overdue.forEach(function (o) {
       var d = Math.abs(dayDiff(o.due, today));
       alerts += '<div class="alert-item" data-act="open-order" data-id="' + o.id + '">' +
@@ -807,7 +821,7 @@
       chartSlot('day', dayItems, { height: 190 }) + '</div>' +
 
       '<div class="card card-scroll"><div class="card-h"><h3>需要处理</h3><div class="spacer"></div>' +
-      '<span class="chip soft">' + (overdue.length + dueSoon.length + owedDone.length) + '</span></div>' +
+      '<span class="chip soft">' + (overdue.length + dueSoon.length + owedDone.length + pendingOnes.length) + '</span></div>' +
       '<div class="scroll-wrap"><div class="scroll-body">' + alerts + '</div>' +
       '<div class="scroll-thumb"></div></div></div></div>' +
 
@@ -830,7 +844,11 @@
     var orders = Store.orders().slice();
     var q = ui.q.trim().toLowerCase();
     return orders.filter(function (o) {
-      if (ui.fStatus !== 'all' && o.status !== ui.fStatus) return false;
+      if (ui.fStatus === 'pending') {
+        if (!isPendingOrder(o)) return false;
+      } else if (ui.fStatus !== 'all' && o.status !== ui.fStatus) {
+        return false;
+      }
       if (ui.fPaid === 'paid' && !isPaid(o)) return false;
       if (ui.fPaid === 'unpaid' && unpaidOf(o) <= 0) return false;
       if (ui.fPlat !== 'all' && o.platform !== ui.fPlat) return false;
@@ -1092,7 +1110,8 @@
         '<option value="all"' + (ui.fStatus === 'all' ? ' selected' : '') + '>全部状态</option>' +
         '<option value="todo"' + (ui.fStatus === 'todo' ? ' selected' : '') + '>待开打</option>' +
         '<option value="doing"' + (ui.fStatus === 'doing' ? ' selected' : '') + '>进行中</option>' +
-        '<option value="done"' + (ui.fStatus === 'done' ? ' selected' : '') + '>已完成</option></select>', 'fStatus', 'csel-sm') +
+        '<option value="done"' + (ui.fStatus === 'done' ? ' selected' : '') + '>已完成</option>' +
+        '<option value="pending"' + (ui.fStatus === 'pending' ? ' selected' : '') + '>待定</option></select>', 'fStatus', 'csel-sm') +
       cselWrap('<select id="fPaid">' +
         '<option value="all"' + (ui.fPaid === 'all' ? ' selected' : '') + '>全部账款</option>' +
         '<option value="unpaid"' + (ui.fPaid === 'unpaid' ? ' selected' : '') + '>未收款</option>' +
