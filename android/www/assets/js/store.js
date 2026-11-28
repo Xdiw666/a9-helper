@@ -148,6 +148,17 @@
       o.received = o.paid ? (o.amount + o.tip) : 0;
     }
     o.received = Math.max(0, num(o.received));
+    // 收款日期：新字段。老数据没有，就按接单日期兜底，保证统计不会突然变空
+    if (typeof o.paidAt !== 'string') {
+      o.paidAt = o.received > 0 ? o.date : '';
+      migrated = true;
+    } else if (o.received > 0 && !o.paidAt) {
+      o.paidAt = o.date;
+      migrated = true;
+    } else if (o.received <= 0 && o.paidAt) {
+      o.paidAt = '';
+      migrated = true;
+    }
   });
 
   // 清掉超过 30 天的回收站
@@ -285,6 +296,8 @@
         amount: num(data.amount),
         tip: num(data.tip),
         received: num(data.received),
+        /* 收款日期：钱到手那天，统计按它算；没收钱就是空 */
+        paidAt: '',
         paid: false,
         status: data.status || 'done',
         date: data.date || today(),
@@ -304,6 +317,7 @@
         updatedAt: Date.now()
       };
       this.normalizeReceived(o);
+      if (o.received > 0) o.paidAt = data.paidAt || o.date || today();
       db.orders.unshift(o);
       persist();
       return o;
@@ -318,6 +332,16 @@
         else o[k] = patch[k];
       }
       this.normalizeReceived(o);
+      // 收款日期跟着金额走：有钱进来就记今天（除非明确传了日期），清零就一起清掉
+      if (Object.prototype.hasOwnProperty.call(patch, 'received') ||
+          Object.prototype.hasOwnProperty.call(patch, 'paidAt')) {
+        if (o.received > 0) {
+          if (patch.paidAt) o.paidAt = String(patch.paidAt);
+          else if (!o.paidAt) o.paidAt = today();
+        } else {
+          o.paidAt = '';
+        }
+      }
       o.updatedAt = Date.now();
       persist();
       return o;
@@ -526,6 +550,7 @@
             amount: num(p.amount),
             tip: num(p.tip),
             received: 0,
+            paidAt: '',
             paid: false,
             status: 'todo',
             date: iso,
@@ -563,6 +588,7 @@
         amount: num(src.amount),
         tip: num(src.tip),
         received: 0,
+        paidAt: '',
         paid: false,
         status: 'todo',
         date: g.nextDate,
@@ -715,6 +741,7 @@
       var preferNewer = !!(opts && opts.preferNewer);
 
       var incoming = data.orders.map(function (o) {
+        var recv = typeof o.received === 'number' ? o.received : (o.paid ? (num(o.amount) + num(o.tip)) : 0);
         return {
           id: o.id || uid(),
           customer: o.customer || '未命名客户',
@@ -726,7 +753,8 @@
           tier: o.tier || '',
           amount: num(o.amount),
           tip: num(o.tip),
-          received: typeof o.received === 'number' ? o.received : (o.paid ? (num(o.amount) + num(o.tip)) : 0),
+          received: recv,
+          paidAt: typeof o.paidAt === 'string' ? o.paidAt : (recv > 0 ? (o.date || today()) : ''),
           paid: false,
           status: o.status === 'todo' || o.status === 'doing' ? o.status : 'done',
           date: o.date || today(),

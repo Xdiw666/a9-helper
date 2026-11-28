@@ -26,11 +26,20 @@
     return String(Math.round(v));
   }
 
-  /* 竖向柱状图 items: [{label, value}] */
+  /** 柱顶数字：整数不显示小数，上千用 k */
+  function fmtVal(v) {
+    var n = Math.round(v * 100) / 100;
+    if (n >= 10000) return (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k';
+    return String(n);
+  }
+
+  /* 竖向柱状图 items: [{label, value}]
+     opt.active      高亮的柱子下标（点柱子看单日金额）
+     opt.showValues  true / false / 默认 'auto'（放得下就标，挤就靠点击看） */
   function bars(items, opt) {
     opt = opt || {};
     var W = Math.max(260, opt.w || 560), H = opt.height || 200;
-    var P = { t: 24, r: 8, b: 26, l: 40 };
+    var P = { t: 34, r: 8, b: 26, l: 40 };
     var n = Math.max(1, items.length);
     var vals = items.map(function (i) { return i.value || 0; });
     var maxVal = Math.max.apply(null, vals.concat([1]));
@@ -41,7 +50,9 @@
     var innerW = W - P.l - P.r;
     var innerH = H - P.t - P.b;
     var slot = innerW / n;
-    var bw = Math.min(46, Math.max(4, slot * 0.58));
+    var bw = Math.min(46, Math.max(3, slot * 0.58));
+    var active = (opt.active == null || opt.active < 0 || opt.active >= n) ? -1 : Math.round(opt.active);
+    var showVals = opt.showValues === false ? false : (opt.showValues === true ? true : 'auto');
     var s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '">';
 
     // 网格
@@ -64,6 +75,16 @@
     var labelSet = {};
     labelIdx.forEach(function (i) { labelSet[i] = 1; });
 
+    /* 柱顶数字：放不下就往上错一层，两层都占满才让位给「点柱子看」 */
+    var rowsUsed = [[], []];
+    function rowFree(r, x0, x1) {
+      var arr = rowsUsed[r];
+      for (var k = 0; k < arr.length; k++) {
+        if (x1 > arr[k][0] + 2 && x0 < arr[k][1] - 2) return false;
+      }
+      return true;
+    }
+
     items.forEach(function (it, i) {
       var v = it.value || 0;
       var h = max > 0 ? (v / max) * innerH : 0;
@@ -72,21 +93,72 @@
       var y = P.t + innerH - h;
       var gid = 'bg' + i + '_' + Math.random().toString(36).slice(2, 6);
       var isLast = i >= n - Math.max(3, Math.ceil(n * 0.12));
+      var dim = active >= 0 && i !== active;
       s += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
         '<stop offset="0%" stop-color="' + (isLast ? '#ff9350' : '#ff6a1a') + '" stop-opacity="' + (v > 0 ? .95 : .2) + '"/>' +
         '<stop offset="100%" stop-color="#ff5b1a" stop-opacity="' + (v > 0 ? .32 : .06) + '"/>' +
         '</linearGradient></defs>';
       s += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) +
-        '" rx="' + Math.min(4, bw / 2).toFixed(1) + '" fill="url(#' + gid + ')"/>';
-      if (v > 0 && n <= 16 && slot >= 34) {
-        s += '<text class="chart-txt-v" x="' + (x + bw / 2).toFixed(1) + '" y="' + (y - 7).toFixed(1) +
-          '" text-anchor="middle" fill="#9aa7ba">' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v) + '</text>';
+        '" rx="' + Math.min(4, bw / 2).toFixed(1) + '" fill="url(#' + gid + ')"' +
+        (dim ? ' opacity=".4"' : '') +
+        (i === active && v > 0 ? ' stroke="#ffc08d" stroke-width="1.2"' : '') + '/>';
+
+      if (v > 0) {
+        var txt = fmtVal(v);
+        var fs = slot >= 34 ? 11 : (slot >= 24 ? 10.2 : 9.2);
+        var tw = txt.length * fs * 0.6 + 2;
+        var cx = x + bw / 2;
+        var row = -1;
+        if (i === active) row = 0;
+        else if (showVals !== false) {
+          if (showVals === true) row = 0;
+          else if (rowFree(0, cx - tw / 2, cx + tw / 2)) row = 0;
+          else if (rowFree(1, cx - tw / 2, cx + tw / 2)) row = 1;
+        }
+        if (row >= 0) {
+          var ty = y - 6 - row * (fs + 2.5);
+          if (ty < fs + 1) ty = fs + 1;
+          s += '<text class="chart-txt-v" x="' + cx.toFixed(1) + '" y="' + ty.toFixed(1) +
+            '" text-anchor="middle" style="font-size:' + fs + 'px" fill="' +
+            (i === active ? '#ffd7b8' : '#a9b6c8') + '">' + txt + '</text>';
+          rowsUsed[row].push([cx - tw / 2, cx + tw / 2]);
+        }
       }
+
       if (labelSet[i]) {
         s += '<text class="chart-txt" x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' +
           esc(it.label) + '</text>';
       }
     });
+
+    /* 点击热区：整列都能点，不用瞄准细柱子 */
+    items.forEach(function (it, i) {
+      s += '<rect class="bar-hit" data-bar="' + i + '" x="' + (P.l + slot * i).toFixed(1) + '" y="' + P.t +
+        '" width="' + slot.toFixed(1) + '" height="' + (innerH + 8) + '" fill="transparent"' +
+        ' pointer-events="all" style="cursor:pointer"><title>' + esc(it.label) + ' ¥' + fmtVal(it.value || 0) +
+        '</title></rect>';
+    });
+
+    /* 选中柱：气泡显示日期 + 金额 */
+    if (active >= 0) {
+      var aIt = items[active], aV = aIt.value || 0;
+      var aH = max > 0 ? (aV / max) * innerH : 0;
+      if (aV > 0 && aH < 2) aH = 2;
+      var acx = P.l + slot * active + slot / 2;
+      var aTop = P.t + innerH - aH;
+      var aLabel = (aIt.label ? aIt.label + '  ' : '') + '¥' + fmtVal(aV);
+      var bubW = Math.min(W - 8, aLabel.length * 7.6 + 20);
+      var bubX = Math.min(Math.max(4, acx - bubW / 2), W - bubW - 4);
+      var bubY = Math.max(2, aTop - 32);
+      s += '<line x1="' + acx.toFixed(1) + '" y1="' + (bubY + 22) + '" x2="' + acx.toFixed(1) + '" y2="' + aTop.toFixed(1) +
+        '" stroke="#ff8a45" stroke-opacity=".35" stroke-dasharray="2 3" pointer-events="none"/>' +
+        '<g pointer-events="none">' +
+        '<rect x="' + bubX.toFixed(1) + '" y="' + bubY.toFixed(1) + '" width="' + bubW.toFixed(1) +
+        '" height="22" rx="6" fill="#151d2b" stroke="#ff8a45" stroke-opacity=".7"/>' +
+        '<text x="' + (bubX + bubW / 2).toFixed(1) + '" y="' + (bubY + 15.5) + '" text-anchor="middle"' +
+        ' font-size="11.5" font-weight="700" fill="#ffc39a">' + esc(aLabel) + '</text>' +
+        '</g>';
+    }
 
     s += '</svg>';
     return s;

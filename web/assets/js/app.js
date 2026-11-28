@@ -31,6 +31,11 @@
   function unpaidOf(o) { return Math.max(0, totalOf(o) - receivedOf(o)); }
   function isPaid(o) { return totalOf(o) <= 0 ? false : unpaidOf(o) <= 0.001; }
   function isPartPaid(o) { return receivedOf(o) > 0 && unpaidOf(o) > 0.001; }
+  /** 收款日期：钱真正到手那天；老数据没这个字段就退回接单日期 */
+  function paidDateOf(o) {
+    if (!o || receivedOf(o) <= 0) return '';
+    return o.paidAt || o.date || '';
+  }
   function sum(arr, fn) { return arr.reduce(function (a, b) { return a + fn(b); }, 0); }
   function dayDiff(a, b) {
     var d1 = parseISO(a), d2 = parseISO(b);
@@ -82,18 +87,43 @@
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
+  var chartState = {};   // 记下每张图的原始数据，点柱子时只重画不清数据
+
   function chartSlot(id, data, opts) {
     pendingCharts[id] = { data: data, opts: opts || {} };
     return '<div class="chart-slot" data-chart="' + id + '"></div>';
   }
+
+  function drawChart(id) {
+    var st = chartState[id];
+    var el = document.querySelector('[data-chart="' + id + '"]');
+    if (!st || !el) return;
+    var w = Math.max(240, Math.round(el.clientWidth || 300));
+    var o = {}, k;
+    for (k in st.opts) if (Object.prototype.hasOwnProperty.call(st.opts, k)) o[k] = st.opts[k];
+    o.w = w;
+    o.active = st.active;
+    el.innerHTML = Charts.bars(st.data, o);
+  }
+
+  /** 点柱子：高亮那根并显示当日金额，再点一次取消 */
+  function chartTap(el) {
+    var slotEl = el.closest('[data-chart]');
+    if (!slotEl) return false;
+    var id = slotEl.getAttribute('data-chart');
+    var st = chartState[id];
+    if (!st) return false;
+    var i = parseInt(el.getAttribute('data-bar'), 10);
+    if (isNaN(i)) return false;
+    st.active = st.active === i ? -1 : i;
+    drawChart(id);
+    return true;
+  }
+
   function paintCharts() {
     Object.keys(pendingCharts).forEach(function (id) {
-      var el = document.querySelector('[data-chart="' + id + '"]');
-      if (!el) return;
-      var w = Math.max(240, Math.round(el.clientWidth || 300));
-      var o = pendingCharts[id].opts;
-      o.w = w;
-      el.innerHTML = Charts.bars(pendingCharts[id].data, o);
+      chartState[id] = { data: pendingCharts[id].data, opts: pendingCharts[id].opts, active: -1 };
+      drawChart(id);
     });
     pendingCharts = {};
   }
@@ -688,12 +718,13 @@
 
     var mk = thisMonthKey();
     var mOrders = orders.filter(function (o) { return monthKeyOf(o.date) === mk; });
-    var mPaid = sum(mOrders, receivedOf);
+    // 收款按「钱到手那天」算，跨月收的钱不会算到接单那个月
+    var mPaid = sum(orders.filter(function (o) { return monthKeyOf(paidDateOf(o)) === mk; }), receivedOf);
     var unpaid = sum(orders, unpaidOf);
     var doing = orders.filter(function (o) { return o.status === 'doing'; });
     var todo = orders.filter(function (o) { return o.status === 'todo'; });
     var today = todayStr();
-    var todaySum = sum(orders.filter(function (o) { return o.date === today; }), receivedOf);
+    var todaySum = sum(orders.filter(function (o) { return paidDateOf(o) === today; }), receivedOf);
 
     /* KPI */
     var kpis = '<div class="grid kpis">' +
@@ -763,10 +794,10 @@
     });
     if (!alerts) alerts = '<div style="color:var(--dim-2);font-size:12.5px;padding:6px 0">没有需要处理的，节奏很稳。</div>';
 
-    /* 近 14 天 */
+    /* 近 14 天（按收款日期） */
     var days = lastNDays(14);
     var dayItems = days.map(function (d) {
-      var v = sum(orders.filter(function (o) { return o.date === d; }), receivedOf);
+      var v = sum(orders.filter(function (o) { return paidDateOf(o) === d; }), receivedOf);
       return { label: mdLabel(d), value: v };
     });
     var dayTotal = sum(dayItems, function (i) { return i.value; });
@@ -815,10 +846,10 @@
 
     return backupBannerHTML() + kpis +
       '<div class="grid two-col" style="margin-top:14px">' +
-      '<div class="card"><div class="card-h"><h3>近 14 天进账</h3>' +
-      '<span class="card-h-sub">合计 ¥' + money(dayTotal) + '</span><div class="spacer"></div>' +
-      '<button class="btn btn-sm btn-ghost" data-tab="stats">看统计</button></div>' +
-      chartSlot('day', dayItems, { height: 190 }) + '</div>' +
+      '<div class="card card-scroll"><div class="card-h"><h3>在打进度</h3><div class="spacer"></div>' +
+      '<span class="card-h-sub">' + active.length + ' 单</span></div>' +
+      '<div class="scroll-wrap"><div class="scroll-body">' + activeHtml + '</div>' +
+      '<div class="scroll-thumb"></div></div></div>' +
 
       '<div class="card card-scroll"><div class="card-h"><h3>需要处理</h3><div class="spacer"></div>' +
       '<span class="chip soft">' + (overdue.length + dueSoon.length + owedDone.length + pendingOnes.length) + '</span></div>' +
@@ -826,10 +857,10 @@
       '<div class="scroll-thumb"></div></div></div></div>' +
 
       '<div class="grid two-col" style="margin-top:14px">' +
-      '<div class="card card-scroll"><div class="card-h"><h3>在打进度</h3><div class="spacer"></div>' +
-      '<span class="card-h-sub">' + active.length + ' 单</span></div>' +
-      '<div class="scroll-wrap"><div class="scroll-body">' + activeHtml + '</div>' +
-      '<div class="scroll-thumb"></div></div></div>' +
+      '<div class="card"><div class="card-h"><h3>近 14 天进账</h3>' +
+      '<span class="card-h-sub">按收款日 · 合计 ¥' + money(dayTotal) + '</span><div class="spacer"></div>' +
+      '<button class="btn btn-sm btn-ghost" data-tab="stats">看统计</button></div>' +
+      chartSlot('day', dayItems, { height: 190 }) + '</div>' +
 
       '<div class="card"><div class="card-h"><h3>项目占比</h3><div class="spacer"></div>' +
       '<span class="card-h-sub">按金额</span></div>' +
@@ -1342,7 +1373,12 @@
       '<button type="button" class="chip-pick" data-act="pay-quick" data-id="' + o.id + '" data-v="all">全收 ¥' + money(left) + '</button>' +
       '<button type="button" class="chip-pick" data-act="pay-quick" data-id="' + o.id + '" data-v="half">收一半</button>' +
       '<button type="button" class="chip-pick" data-act="pay-quick" data-id="' + o.id + '" data-v="zero">清空</button>' +
-      '</div></div>' +
+      '</div>' +
+      '<div class="field" style="margin-top:14px"><label>收款日期</label>' +
+      '<input type="date" class="inp" id="payDate" value="' +
+      esc(left > 0 ? todayStr() : (o.paidAt || todayStr())) + '">' +
+      '<div class="set-s" style="margin-top:6px;font-size:11.5px">统计里的收入，按这一天的日期算。</div></div>' +
+      '</div>' +
       '<div class="modal-f">' +
       (recv > 0 ? '<button class="btn btn-danger left" data-act="pay-reset" data-id="' + o.id + '">已收清零</button>' : '') +
       '<button class="btn" data-act="close-modal">取消</button>' +
@@ -1753,7 +1789,7 @@
         return '<button type="button" data-act="set-range" data-v="' + r[0] + '"' +
           (ui.range === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>';
       }).join('') + '</div>' +
-      '<span class="card-h-sub">按接单日期统计</span></div>';
+      '<span class="card-h-sub">收入按收款日期统计</span></div>';
   }
 
   function inRange(dateStr, range) {
@@ -1801,23 +1837,26 @@
     }
 
     var paidOrders = orders.filter(isPaid);
-    var income = sum(orders, receivedOf);
+    /* 收入按「收款日期」落账：上个月的单这个月才收钱，就记在这个月 */
+    var incOrders = ordersAll.filter(function (o) { return receivedOf(o) > 0; });
+    var income = sum(incOrders.filter(function (o) { return inRange(paidDateOf(o)); }), receivedOf);
+    var recvByOrder = sum(orders, receivedOf);
     var all = sum(orders, totalOf);
-    var unpaid = all - income;
+    var unpaid = all - recvByOrder;
     var avg = orders.length ? all / orders.length : 0;
     var doneCount = orders.filter(function (o) { return o.status === 'done'; }).length;
 
-    /* 本月按天看，其余按月看 */
+    /* 本月按天看，其余按月看（都是收款日期） */
     var mItems, chartTitle;
     if (ui.range === '1m') {
-      chartTitle = '本月每日收入';
+      chartTitle = '本月每日进账';
       mItems = daysOfThisMonth().map(function (d) {
-        return { label: mdLabel(d), value: sum(orders.filter(function (o) { return o.date === d; }), receivedOf) };
+        return { label: mdLabel(d), value: sum(incOrders.filter(function (o) { return paidDateOf(o) === d; }), receivedOf) };
       });
     } else {
-      chartTitle = rangeName() + '收入';
+      chartTitle = rangeName() + '进账';
       mItems = lastNMonths(rangeMonths()).map(function (k) {
-        var v = sum(orders.filter(function (o) { return monthKeyOf(o.date) === k; }), receivedOf);
+        var v = sum(incOrders.filter(function (o) { return monthKeyOf(paidDateOf(o)) === k; }), receivedOf);
         return { label: k.slice(5) + '月', value: v };
       });
     }
@@ -1855,12 +1894,12 @@
       return { label: g.name, value: g.total, cn: g.count };
     });
 
-    var payRate = all > 0 ? (income / all * 100) : 0;
+    var payRate = all > 0 ? (recvByOrder / all * 100) : 0;
 
     return rangeSegHTML() + '<div class="grid kpis">' +
-      '<div class="kpi"><div class="kpi-label"><i class="dot"></i>' + rangeName() + '收入</div>' +
+      '<div class="kpi"><div class="kpi-label"><i class="dot"></i>' + rangeName() + '收款</div>' +
       '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' + money(income) + '</div>' +
-      '<div class="kpi-foot">已收 ' + paidOrders.length + ' 单</div></div>' +
+      '<div class="kpi-foot">按收款日 · 已结清 ' + paidOrders.length + ' 单</div></div>' +
       '<div class="kpi k-amber"><div class="kpi-label"><i class="dot"></i>应收账款</div>' +
       '<div class="kpi-value"><span class="cur">¥</span>' + money(unpaid) + '</div>' +
       '<div class="kpi-foot">收款率 <b>' + payRate.toFixed(0) + '%</b></div></div>' +
@@ -1874,7 +1913,8 @@
 
       '<div class="card" style="margin-top:14px"><div class="card-h"><h3>' + chartTitle + '</h3>' +
       '<span class="card-h-sub">合计 ¥' + money(mTotal) + ' · 最高 ' + mItems[bestIdx].label + '</span></div>' +
-      chartSlot('mon', mItems, { height: 210 }) + '</div>' +
+      chartSlot('mon', mItems, { height: 218 }) +
+      '<div class="chart-hint">点任意一根柱子，能看那天的金额</div></div>' +
 
       '<div class="grid two-col" style="margin-top:14px">' +
       '<div class="card"><div class="card-h"><h3>收入结构</h3><span class="card-h-sub">按代打项目</span></div>' +
@@ -2422,7 +2462,7 @@
     var isNew = !(o && o.id);
     var d = o || {
       customer: '', platform: s.platforms[0] || 'iOS', channel: '', service: '', tier: '',
-      rankFrom: '', rankTo: '', amount: '', tip: '', received: 0,
+      rankFrom: '', rankTo: '', amount: '', tip: '', received: 0, paidAt: '',
       status: 'doing', date: todayStr(), due: '', note: ''
     };
     if (!d.channel) d.channel = '';
@@ -2521,7 +2561,10 @@
       '<div class="recv-line">' +
       '<input type="number" inputmode="decimal" step="0.01" class="inp mono" id="f_received" placeholder="0" value="' + (d.received ? esc(d.received) : '') + '">' +
       '<button type="button" class="recv-btn" data-act="recv-full">全收</button>' +
-      '</div></div></div>' +
+      '</div></div>' +
+      '<div class="field" style="flex:1 1 120px"><label>收款日期</label>' +
+      '<input type="date" class="inp" id="f_paidAt" value="' + esc(d.paidAt || '') + '">' +
+      '<div class="set-s" style="margin-top:6px;font-size:11px">收入按这天统计</div></div></div>' +
 
       '<button type="button" class="more-toggle" data-act="toggle-more" id="moreToggle">' +
       '<span id="moreToggleTxt">' + ((d.rankFrom || d.rankTo || d.note) ? '收起段位 / 备注' : '段位 / 备注（选填）') + '</span>' +
@@ -2585,6 +2628,9 @@
     var received = recvRaw === '' ? 0 : (parseFloat(recvRaw) || 0);
     if (received < 0) { toast('已收金额不能是负数'); return; }
     if (received > total) received = total;
+    // 收款日期：收到钱才有，没填就默认今天
+    var paidAtRaw = ($('#f_paidAt') || {}).value || '';
+    var paidAt = received > 0 ? (paidAtRaw || todayStr()) : '';
 
     // 平台允许为空（快速记单没选平台），不要偷偷兜底成 iOS
     var platform = ($('#f_platform') || {}).value || '';
@@ -2600,6 +2646,7 @@
       amount: amount,
       tip: tip,
       received: received,
+      paidAt: paidAt,
       status: ($('#f_status') || {}).value || 'done',
       date: ($('#f_date') || {}).value || todayStr(),
       due: ($('#f_due') || {}).value || '',
@@ -2893,6 +2940,10 @@
       return;
     }
 
+    /* 统计柱子：点一下高亮那根并显示金额 */
+    var barHit = e.target.closest('.bar-hit');
+    if (barHit && chartTap(barHit)) return;
+
     var el = e.target.closest('[data-act]');
     if (!el) return;
     var act = el.getAttribute('data-act');
@@ -3002,9 +3053,10 @@
       }
 
       case 'recv-full': {
-        var aEl = $('#f_amount'), tEl = $('#f_tip'), rEl = $('#f_received');
+        var aEl = $('#f_amount'), tEl = $('#f_tip'), rEl = $('#f_received'), pdEl = $('#f_paidAt');
         var tot = (parseFloat(aEl && aEl.value) || 0) + (parseFloat(tEl && tEl.value) || 0);
         if (rEl) rEl.value = tot ? tot : '';
+        if (tot && pdEl && !pdEl.value) pdEl.value = todayStr();
         toast(tot ? '已填全额 ¥' + money(tot) : '先填金额');
         break;
       }
@@ -3364,7 +3416,8 @@
         var add = Math.round((parseFloat(raw3) || 0) * 100) / 100;
         if (!add || add <= 0) { toast('填一个大于 0 的金额'); break; }
         var next = Math.round((receivedOf(po3) + add) * 100) / 100;
-        Store.updateOrder(id, { received: next });
+        var payDay = ($('#payDate') || {}).value || todayStr();
+        Store.updateOrder(id, { received: next, paidAt: payDay });
         var after = Store.getOrder(id);
         closeModal();
         toast(isPaid(after) ? '已收齐 ¥' + money(totalOf(after)) + '，结清' : '已收 ¥' + money(add) + '，还欠 ¥' + money(unpaidOf(after)), true);
@@ -3396,7 +3449,7 @@
         if (o) {
           var full = isPaid(o);
           var tt = totalOf(o);
-          Store.updateOrder(id, { received: full ? 0 : tt });
+          Store.updateOrder(id, { received: full ? 0 : tt, paidAt: full ? '' : todayStr() });
           toast(full ? '已改为未收款' : '已标记全部收款 ¥' + money(tt), !full);
           render();
         }
