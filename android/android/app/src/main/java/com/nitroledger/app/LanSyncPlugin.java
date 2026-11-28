@@ -1,5 +1,7 @@
 package com.nitroledger.app;
 
+import android.os.Build;
+
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,7 +17,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -23,9 +30,11 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -57,6 +66,12 @@ public class LanSyncPlugin extends Plugin {
     private volatile String payload = "{}";
     private final AtomicInteger seq = new AtomicInteger(0);
     private final Map<Integer, Pending> pending = Collections.synchronizedMap(new HashMap<Integer, Pending>());
+
+    /* UDP 自动发现：接收端在 8767 上应答探针，发送端广播扫一遍 */
+    private static final int UDP_PORT = 8767;
+    private static final String UDP_PROBE = "A9-DISCOVER?1";
+    private DatagramSocket udp;
+    private Thread udpThread;
 
     private static class Pending {
         CountDownLatch latch = new CountDownLatch(1);
@@ -96,6 +111,7 @@ public class LanSyncPlugin extends Plugin {
         }, "a9-lan-accept");
         acceptThread.setDaemon(true);
         acceptThread.start();
+        startUdp();
 
         call.resolve(descOf(ss.getLocalPort()));
     }
@@ -107,6 +123,7 @@ public class LanSyncPlugin extends Plugin {
         } catch (IOException ignore) { }
         server = null;
         pending.clear();
+        stopUdp();
         JSObject r = new JSObject();
         r.put("ok", true);
         call.resolve(r);
@@ -161,6 +178,156 @@ public class LanSyncPlugin extends Plugin {
                 } finally {
                     if (conn != null) conn.disconnect();
                 }
+            }
+        });
+    }
+
+    /* ───────────── UDP 自动发现 ───────────── */
+
+    private String deviceLabel() {
+        String m = Build.MODEL == null ? "" : Build.MODEL.trim();
+        return m.isEmpty() ? "安卓设备" : m;
+    }
+
+    /** 从当前数据里数一下有多少单、多少客户、待收多少 */
+    private String payloadSummaryJson() {
+        try {
+            JSONObject db = new JSONObject(payload);
+            JSONArray arr = db.optJSONArray("orders");
+            int n = 0;
+            HashSet<String> cust = new HashSet<>();
+            double due = 0;
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null || o.optLong("trashedAt", 0) > 0) continue;
+                    n++;
+                    cust.add(o.optString("customer", ""));
+                    double left = o.optDouble("amount", 0) + o.optDouble("tip", 0) - o.optDouble("received", 0);
+                    if (left > 0) due += left;
+                }
+            }
+            JSONObject r = new JSONObject();
+            r.put("orders", n);
+            r.put("customers", cust.size());
+            r.put("due", Math.round(due * 100) / 100.0);
+            return r.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private List<String> broadcastTargets() {
+        List<String> out = new ArrayList<>();
+        out.add("255.255.255.255");
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    InetAddress b = ia.getBroadcast();
+                    if (b == null) continue;
+                    String s = b.getHostAddress();
+                    if (!out.contains(s)) out.add(s);
+                }
+            }
+        } catch (Exception ignore) { }
+        return out;
+    }
+
+    private void startUdp() {
+        stopUdp();
+        try {
+            DatagramSocket ds = new DatagramSocket(null);
+            ds.setReuseAddress(true);
+            ds.bind(new InetSocketAddress(UDP_PORT));
+            ds.setBroadcast(true);
+            udp = ds;
+            udpThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    byte[] buf = new byte[512];
+                    while (udp != null && !udp.isClosed()) {
+                        try {
+                            DatagramPacket p = new DatagramPacket(buf, buf.length);
+                            udp.receive(p);
+                            String msg = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8).trim();
+                            if (!UDP_PROBE.equals(msg)) continue;
+                            int port = (server != null && !server.isClosed()) ? server.getLocalPort() : 8766;
+                            String reply = "{\"app\":\"a9\",\"device\":" + JSONObject.quote(deviceLabel())
+                                    + ",\"port\":" + port + ",\"summary\":" + payloadSummaryJson() + "}";
+                            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
+                            udp.send(new DatagramPacket(out, out.length, p.getAddress(), p.getPort()));
+                        } catch (Exception e) {
+                            if (udp == null || udp.isClosed()) break;
+                        }
+                    }
+                }
+            }, "a9-lan-udp");
+            udpThread.setDaemon(true);
+            udpThread.start();
+        } catch (Exception e) {
+            /* 端口被占就放弃自动发现，手输地址照样能用 */
+            udp = null;
+        }
+    }
+
+    private void stopUdp() {
+        try {
+            if (udp != null) udp.close();
+        } catch (Exception ignore) { }
+        udp = null;
+        udpThread = null;
+    }
+
+    /** 广播找同一 WiFi 下开着接收的设备 */
+    @PluginMethod
+    public void discover(final PluginCall call) {
+        final int timeout = call.getInt("timeout", 1500);
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                DatagramSocket ds = null;
+                JSONArray list = new JSONArray();
+                HashSet<String> seen = new HashSet<>();
+                try {
+                    ds = new DatagramSocket();
+                    ds.setBroadcast(true);
+                    ds.setSoTimeout(200);
+                    byte[] probe = UDP_PROBE.getBytes(StandardCharsets.UTF_8);
+                    for (String addr : broadcastTargets()) {
+                        try {
+                            ds.send(new DatagramPacket(probe, probe.length, InetAddress.getByName(addr), UDP_PORT));
+                        } catch (Exception ignore) { }
+                    }
+                    long end = System.currentTimeMillis() + timeout;
+                    while (System.currentTimeMillis() < end) {
+                        byte[] buf = new byte[1024];
+                        DatagramPacket p = new DatagramPacket(buf, buf.length);
+                        try {
+                            ds.receive(p);
+                        } catch (SocketTimeoutException te) {
+                            continue;
+                        } catch (Exception e) {
+                            break;
+                        }
+                        String ip = p.getAddress().getHostAddress();
+                        if (seen.contains(ip)) continue;
+                        try {
+                            JSONObject o = new JSONObject(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
+                            if (!"a9".equals(o.optString("app"))) continue;
+                            o.put("ip", ip);
+                            seen.add(ip);
+                            list.put(o);
+                        } catch (Exception ignore) { }
+                    }
+                } catch (Exception e) {
+                    /* 没网卡/没权限，返回空列表让用户手输 */
+                } finally {
+                    if (ds != null) ds.close();
+                }
+                JSObject r = new JSObject();
+                r.put("list", list);
+                call.resolve(r);
             }
         });
     }

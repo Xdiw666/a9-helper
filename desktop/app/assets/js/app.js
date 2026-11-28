@@ -31,10 +31,33 @@
   function unpaidOf(o) { return Math.max(0, totalOf(o) - receivedOf(o)); }
   function isPaid(o) { return totalOf(o) <= 0 ? false : unpaidOf(o) <= 0.001; }
   function isPartPaid(o) { return receivedOf(o) > 0 && unpaidOf(o) > 0.001; }
-  /** 收款日期：钱真正到手那天；老数据没这个字段就退回接单日期 */
-  function paidDateOf(o) {
-    if (!o || receivedOf(o) <= 0) return '';
-    return o.paidAt || o.date || '';
+  /** 一单的收款流水（老数据只有一个总额，兜底成一笔） */
+  function paymentsOf(o) {
+    if (!o) return [];
+    if (Array.isArray(o.payments) && o.payments.length) return o.payments;
+    var r = receivedOf(o);
+    return r > 0 ? [{ id: 'legacy', date: o.paidAt || o.date || '', amount: r }] : [];
+  }
+  function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+  /** 某一天到手的钱 */
+  function paidOn(orders, dateStr) {
+    var s = 0;
+    orders.forEach(function (o) {
+      paymentsOf(o).forEach(function (p) { if (p.date === dateStr) s += Number(p.amount) || 0; });
+    });
+    return r2(s);
+  }
+  /** 按日期条件汇总收款金额与笔数 */
+  function paidWhere(orders, pred) {
+    var s = 0, cnt = 0;
+    orders.forEach(function (o) {
+      paymentsOf(o).forEach(function (p) {
+        if (!pred(p.date)) return;
+        s += Number(p.amount) || 0;
+        cnt++;
+      });
+    });
+    return { sum: r2(s), count: cnt };
   }
   function sum(arr, fn) { return arr.reduce(function (a, b) { return a + fn(b); }, 0); }
   function dayDiff(a, b) {
@@ -84,6 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
+  var APP_VERSION = '1.5.8';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -719,12 +743,12 @@
     var mk = thisMonthKey();
     var mOrders = orders.filter(function (o) { return monthKeyOf(o.date) === mk; });
     // 收款按「钱到手那天」算，跨月收的钱不会算到接单那个月
-    var mPaid = sum(orders.filter(function (o) { return monthKeyOf(paidDateOf(o)) === mk; }), receivedOf);
+    var mPaid = paidWhere(orders, function (d) { return monthKeyOf(d) === mk; }).sum;
     var unpaid = sum(orders, unpaidOf);
     var doing = orders.filter(function (o) { return o.status === 'doing'; });
     var todo = orders.filter(function (o) { return o.status === 'todo'; });
     var today = todayStr();
-    var todaySum = sum(orders.filter(function (o) { return paidDateOf(o) === today; }), receivedOf);
+    var todaySum = paidOn(orders, today);
 
     /* KPI */
     var kpis = '<div class="grid kpis">' +
@@ -797,7 +821,7 @@
     /* 近 14 天（按收款日期） */
     var days = lastNDays(14);
     var dayItems = days.map(function (d) {
-      var v = sum(orders.filter(function (o) { return paidDateOf(o) === d; }), receivedOf);
+      var v = paidOn(orders, d);
       return { label: mdLabel(d), value: v };
     });
     var dayTotal = sum(dayItems, function (i) { return i.value; });
@@ -936,8 +960,11 @@
       '<div class="modal-b">' +
       '<div class="set-s" style="margin-bottom:10px">' + esc(o.customer) + ' · ' + esc(o.service || '代打') +
       (o.result ? ' · ' + esc(o.result) : '') + '</div>' +
-      '<div class="field" style="margin-bottom:0"><label>这次收多少钱（元）</label>' +
+      '<div class="field" style="margin-bottom:0"><label>这单多少钱（元）</label>' +
       '<input type="number" inputmode="decimal" step="0.01" class="inp mono" id="settleAmt" placeholder="0"></div>' +
+      '<div class="field" style="margin-top:12px;margin-bottom:0"><label>顺手收了（元，选填）</label>' +
+      '<input type="number" inputmode="decimal" step="0.01" class="inp mono" id="settlePaid" placeholder="0">' +
+      '<div class="set-s" style="margin-top:6px;font-size:11.5px">填了就记成今天的一笔收款，不填只定价。</div></div>' +
       '</div>' +
       '<div class="modal-f"><button class="btn" data-act="close-modal">取消</button>' +
       '<button class="btn btn-primary" data-act="do-settle" data-id="' + o.id + '">结算并保存</button></div>'
@@ -1346,6 +1373,21 @@
       '</div>', true);
   }
 
+  /** 收款流水：哪一天收了多少，记错了能删单笔 */
+  function payListHTML(o) {
+    var arr = paymentsOf(o);
+    if (!arr.length) return '';
+    var rows = arr.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).map(function (p) {
+      return '<div class="pay-row">' +
+        '<span class="pay-row-d">' + esc(p.date) + '</span>' +
+        '<span class="pay-row-a">¥' + money(p.amount) + '</span>' +
+        '<button type="button" class="icon-btn del" title="删掉这一笔" data-act="del-pay" data-id="' + esc(o.id) +
+        '" data-pid="' + esc(p.id) + '"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>' +
+        '</div>';
+    }).join('');
+    return '<div class="pay-list"><div class="pay-list-h">已收 ' + arr.length + ' 笔</div>' + rows + '</div>';
+  }
+
   /* ---------------- 收款面板 ---------------- */
   function openPayPanel(id) {
     var o = Store.getOrder(id);
@@ -1366,6 +1408,7 @@
       '<div class="pay-v pay-left">¥' + money(left) + '</div></div></div>' +
       '<div class="pay-bar"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
       '<div class="pay-meta">应收 ¥' + money(total) + ' · 已收 ¥' + money(recv) + '</div>' +
+      payListHTML(o) +
       '<div class="field" style="margin-top:16px"><label>本次收款（元）</label>' +
       '<input type="number" inputmode="decimal" step="0.01" class="inp mono" id="payAmt" ' +
       'value="' + (left > 0 ? left : '') + '" placeholder="0"></div>' +
@@ -1807,11 +1850,22 @@
     return ui.range === '1m' ? 1 : ui.range === '3m' ? 3 : ui.range === '6m' ? 6 : 12;
   }
 
-  /** 本月 1 号到今天 */
+  /** 本月 1 号到今天；后面还排着单或有提前收款，就把柱子延到那一天，免得合计和柱子对不上 */
   function daysOfThisMonth() {
     var now = new Date();
+    var mk = thisMonthKey();
+    var last = now.getDate();
+    function bump(iso) {
+      if (monthKeyOf(iso) !== mk) return;
+      var day = parseInt(String(iso).slice(8, 10), 10);
+      if (day > last && day <= 31) last = day;
+    }
+    Store.orders().forEach(function (o) {
+      bump(o.date);
+      paymentsOf(o).forEach(function (p) { bump(p.date); });
+    });
     var out = [];
-    for (var d = 1; d <= now.getDate(); d++) {
+    for (var d = 1; d <= last; d++) {
       out.push(now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(d));
     }
     return out;
@@ -1836,10 +1890,10 @@
         '换个时间范围看看，或者先记一单。', '') + '</div>';
     }
 
-    var paidOrders = orders.filter(isPaid);
     /* 收入按「收款日期」落账：上个月的单这个月才收钱，就记在这个月 */
     var incOrders = ordersAll.filter(function (o) { return receivedOf(o) > 0; });
-    var income = sum(incOrders.filter(function (o) { return inRange(paidDateOf(o)); }), receivedOf);
+    var paidInRange = paidWhere(incOrders, function (d) { return inRange(d); });
+    var income = paidInRange.sum;
     var recvByOrder = sum(orders, receivedOf);
     var all = sum(orders, totalOf);
     var unpaid = all - recvByOrder;
@@ -1851,12 +1905,12 @@
     if (ui.range === '1m') {
       chartTitle = '本月每日进账';
       mItems = daysOfThisMonth().map(function (d) {
-        return { label: mdLabel(d), value: sum(incOrders.filter(function (o) { return paidDateOf(o) === d; }), receivedOf) };
+        return { label: mdLabel(d), value: paidOn(incOrders, d) };
       });
     } else {
       chartTitle = rangeName() + '进账';
       mItems = lastNMonths(rangeMonths()).map(function (k) {
-        var v = sum(incOrders.filter(function (o) { return monthKeyOf(paidDateOf(o)) === k; }), receivedOf);
+        var v = paidWhere(incOrders, function (d) { return monthKeyOf(d) === k; }).sum;
         return { label: k.slice(5) + '月', value: v };
       });
     }
@@ -1899,7 +1953,7 @@
     return rangeSegHTML() + '<div class="grid kpis">' +
       '<div class="kpi"><div class="kpi-label"><i class="dot"></i>' + rangeName() + '收款</div>' +
       '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' + money(income) + '</div>' +
-      '<div class="kpi-foot">按收款日 · 已结清 ' + paidOrders.length + ' 单</div></div>' +
+      '<div class="kpi-foot">按收款日 · 共 ' + paidInRange.count + ' 笔</div></div>' +
       '<div class="kpi k-amber"><div class="kpi-label"><i class="dot"></i>应收账款</div>' +
       '<div class="kpi-value"><span class="cur">¥</span>' + money(unpaid) + '</div>' +
       '<div class="kpi-foot">收款率 <b>' + payRate.toFixed(0) + '%</b></div></div>' +
@@ -1940,7 +1994,9 @@
     peer: null,
     busy: false,
     note: '',
-    addr: ''
+    addr: '',
+    found: [],
+    scanning: false
   };
   var syncBound = false;
 
@@ -2118,8 +2174,15 @@
     html += '</div>';
 
     /* ── 客户端 ── */
-    html += '<div class="sync-block"><div class="sync-h"><b>连接另一台设备</b></div>' +
-      '<div class="sync-row"><input class="inp" id="syncAddr" placeholder="例如 192.168.1.7:8766" autocomplete="off" inputmode="numeric">' +
+    html += '<div class="sync-block"><div class="sync-h"><b>连接另一台设备</b></div>';
+    if (plat === 'electron' || plat === 'android') {
+      html += '<div class="sync-scan"><button class="btn btn-sm' + (syncSt.found.length ? '' : ' btn-primary') +
+        '" data-act="lan-discover"' + (syncSt.scanning ? ' disabled' : '') + '>' +
+        (syncSt.scanning ? '正在找…' : '自动查找设备') + '</button>' +
+        '<span class="sync-scan-h">同一 WiFi 下开着「开启接收」的设备会出现在这里</span></div>' +
+        syncFoundHTML();
+    }
+    html += '<div class="sync-row"><input class="inp" id="syncAddr" placeholder="或者手输 192.168.1.7:8766" autocomplete="off" inputmode="numeric">' +
       '<button class="btn btn-primary btn-sm" data-act="lan-connect"' + (syncSt.busy ? ' disabled' : '') + '>' +
       (syncSt.busy ? '连接中…' : '连接') + '</button></div>';
 
@@ -2147,6 +2210,52 @@
 
     if (syncSt.note) html += '<div class="sync-note">' + esc(syncSt.note) + '</div>';
     return html;
+  }
+
+  /** 自动发现到的设备列表 */
+  function syncFoundHTML() {
+    if (!syncSt.found || !syncSt.found.length) return '';
+    return '<div class="sync-found">' + syncSt.found.map(function (d) {
+      var n = (d.summary && d.summary.orders) || 0;
+      var due = (d.summary && d.summary.due) || 0;
+      return '<button type="button" class="sync-found-i" data-act="lan-connect-to" data-addr="' +
+        esc(d.ip + ':' + d.port) + '">' +
+        '<span class="sf-name">' + esc(d.device || '另一台设备') + '</span>' +
+        '<span class="sf-meta">' + esc(d.ip) + ' · ' + n + ' 单' + (due > 0 ? ' · 待收 ¥' + money(due) : '') + '</span>' +
+        '<span class="sf-go">连接</span></button>';
+    }).join('') + '</div>';
+  }
+
+  /** 广播扫一遍同网段的 A9 设备 */
+  function syncDiscover() {
+    var p = syncPlatform();
+    if (!p) { toast('网页版不能自动发现，手输地址就行'); return; }
+    syncBind();
+    syncSt.scanning = true;
+    syncSt.found = [];
+    syncSt.note = '';
+    renderSyncBody();
+    var done = function (list) {
+      syncSt.scanning = false;
+      syncSt.found = list || [];
+      if (!syncSt.found.length) {
+        syncSt.note = '没找到设备。确认：① 对方已经点了「开启接收」；② 两台在同一 WiFi；' +
+          '③ 电脑第一次开接收时 Windows 网络授权要允许「专用网络」。也可以直接手输地址。';
+      }
+      renderSyncBody();
+    };
+    var fail = function (e) {
+      syncSt.scanning = false;
+      syncSt.note = (e && e.message) || '查找失败';
+      renderSyncBody();
+    };
+    try {
+      if (p === 'electron') {
+        window.A9Lan.discover(1800).then(function (r) { done(r && r.list); }, fail);
+      } else {
+        syncPlugin().discover({ timeout: 1800 }).then(function (r) { done(r && r.list); }, fail);
+      }
+    } catch (e) { fail(e); }
   }
 
   function renderSyncBody() {
@@ -2425,10 +2534,11 @@
       '<div class="card" style="margin-top:14px">' +
       '<div class="card-h"><h3>关于</h3></div>' +
       '<div class="set-row"><div><div class="set-t">A9代驾小助手 · NITRO LEDGER</div>' +
-      '<div class="set-s">狂野飙车9 代打记录助手 · v1.2.4<br>' +
+      '<div class="set-s">狂野飙车9 代打记录助手 · v' + APP_VERSION + '<br>' +
       '纯本地运行，不联网、不上传，数据只在这台设备上</div></div></div>' +
       '<div class="set-row"><div><div class="set-t">当前数据量</div>' +
-      '<div class="set-s">' + orders.length + ' 单 · 约 ' + (used / 1024).toFixed(1) + ' KB</div></div>' +
+      '<div class="set-s">' + orders.length + ' 单 · 数据约 ' + (used / 1024).toFixed(1) + ' KB · 本地占用 ' +
+      (Store.usage() / 1024).toFixed(0) + ' KB' + (Store.usage() > 3.4 * 1024 * 1024 ? ' <b style="color:var(--red)">快满了，先导出备份</b>' : '') + '</div></div>' +
       '<div class="spacer"></div><span class="chip ' + (Store.storageOK ? 'done' : 'over') + '">' +
       (Store.storageOK ? '本地存储正常' : '存储不可用') + '</span></div>' +
       '<div class="set-row"><div><div class="set-t">关于客户密码</div>' +
@@ -2564,7 +2674,10 @@
       '</div></div>' +
       '<div class="field" style="flex:1 1 120px"><label>收款日期</label>' +
       '<input type="date" class="inp" id="f_paidAt" value="' + esc(d.paidAt || '') + '">' +
-      '<div class="set-s" style="margin-top:6px;font-size:11px">收入按这天统计</div></div></div>' +
+      '<div class="set-s" style="margin-top:6px;font-size:11px">' +
+      (Array.isArray(d.payments) && d.payments.length > 1
+        ? '已收 ' + d.payments.length + ' 笔，这里改最后一笔'
+        : '收入按这天统计') + '</div></div></div>' +
 
       '<button type="button" class="more-toggle" data-act="toggle-more" id="moreToggle">' +
       '<span id="moreToggleTxt">' + ((d.rankFrom || d.rankTo || d.note) ? '收起段位 / 备注' : '段位 / 备注（选填）') + '</span>' +
@@ -3382,12 +3495,14 @@
         if (!sAmt || sAmt <= 0) { toast('填一个大于 0 的金额'); break; }
         var sOrd = Store.getOrder(id);
         if (!sOrd) break;
+        var sPaid = Math.round((parseFloat(($('#settlePaid') || {}).value || '') || 0) * 100) / 100;
         Store.updateOrder(id, { amount: sAmt, pending: false });
         // 之前收过定金的，别超过实际金额
         if (receivedOf(Store.getOrder(id)) > sAmt) Store.updateOrder(id, { received: sAmt });
+        if (sPaid > 0) Store.addPayment(id, sPaid, todayStr());
         closeModal();
         render();
-        toast('已结算 ¥' + money(sAmt), true);
+        toast(sPaid > 0 ? '已结算 ¥' + money(sAmt) + '，收了 ¥' + money(sPaid) : '已结算 ¥' + money(sAmt), true);
         break;
       }
 
@@ -3415,12 +3530,20 @@
         var raw3 = ($('#payAmt') || {}).value || '';
         var add = Math.round((parseFloat(raw3) || 0) * 100) / 100;
         if (!add || add <= 0) { toast('填一个大于 0 的金额'); break; }
-        var next = Math.round((receivedOf(po3) + add) * 100) / 100;
         var payDay = ($('#payDate') || {}).value || todayStr();
-        Store.updateOrder(id, { received: next, paidAt: payDay });
+        Store.addPayment(id, add, payDay);
         var after = Store.getOrder(id);
         closeModal();
         toast(isPaid(after) ? '已收齐 ¥' + money(totalOf(after)) + '，结清' : '已收 ¥' + money(add) + '，还欠 ¥' + money(unpaidOf(after)), true);
+        render();
+        break;
+      }
+
+      case 'del-pay': {
+        var pid = el.getAttribute('data-pid');
+        Store.removePayment(id, pid);
+        if (Store.getOrder(id)) openPayPanel(id);
+        toast('已删掉这一笔收款');
         render();
         break;
       }
@@ -3589,6 +3712,18 @@
       case 'lan-start':
         syncStartHost();
         break;
+
+      case 'lan-discover':
+        syncDiscover();
+        break;
+
+      case 'lan-connect-to': {
+        var target = el.getAttribute('data-addr') || '';
+        if (!target) break;
+        syncSt.addr = target;
+        syncConnect();
+        break;
+      }
 
       case 'lan-stop':
         syncStopHost();
@@ -3844,6 +3979,13 @@
   if (!Store.storageOK) {
     setTimeout(function () { toast('浏览器禁用了本地存储，数据可能无法保存'); }, 600);
   }
+  // 写不进本地时要让用户当场知道，别等他以为记上了
+  var lastErrAt = 0;
+  Store.onError(function (msg) {
+    if (Date.now() - lastErrAt < 4000) return;   // 连续失败只提醒一次
+    lastErrAt = Date.now();
+    toast(msg, false, 5000);
+  });
   // 调试钩子：只有地址带 ?dev=1 时才挂，方便脚本化截图/排查
   if (typeof location !== 'undefined' && location.search.indexOf('dev=1') >= 0) {
     window.__a9 = {

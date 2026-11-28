@@ -1,5 +1,6 @@
 const { app, BrowserWindow, protocol, net, shell, Menu, session, dialog, ipcMain } = require('electron');
 const http = require('http');
+const dgram = require('dgram');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -160,6 +161,7 @@ async function startLanServer(desired) {
   lanServer = server;
   lanPort = port;
   lanListening = true;
+  startLanUdp();
   const ips = lanAllIPs();
   log('lan server on ' + ips[0] + ':' + port + ' candidates=' + ips.join(','));
   return { ip: ips[0], port: port, ips: ips };
@@ -174,6 +176,7 @@ function stopLanServer() {
   lanServer = null;
   lanListening = false;
   lanPort = 0;
+  stopLanUdp();
 }
 
 /** 主进程代发 HTTP：渲染层是 app:// 安全上下文，直接 fetch http:// 局域网会被拦 */
@@ -218,6 +221,110 @@ function lanRequest(opts) {
   });
 }
 
+/* ── UDP 自动发现：接收端在 8767 上应答探针，发送端广播扫一遍 ── */
+const LAN_UDP_PORT = 8767;
+const LAN_PROBE = 'A9-DISCOVER?1';
+let lanUdp = null;
+
+/** 本机所有网段的广播地址 + 255.255.255.255 */
+function lanBroadcasts() {
+  const out = new Set(['255.255.255.255']);
+  const nets = os.networkInterfaces();
+  Object.keys(nets).forEach((name) => {
+    (nets[name] || []).forEach((n) => {
+      if (n.family !== 'IPv4' || n.internal || !n.netmask) return;
+      const ip = n.address.split('.').map(Number);
+      const mask = n.netmask.split('.').map(Number);
+      if (ip.length !== 4 || mask.length !== 4) return;
+      out.add(ip.map((x, i) => ((x & mask[i]) | (~mask[i] & 255))).join('.'));
+    });
+  });
+  return Array.from(out);
+}
+
+function lanSummaryFromPayload() {
+  try {
+    const db = JSON.parse(lanPayload || '{}');
+    const orders = Array.isArray(db.orders) ? db.orders.filter((o) => !o.trashedAt) : [];
+    const cust = {};
+    let due = 0;
+    orders.forEach((o) => {
+      cust[o.customer] = 1;
+      const left = (Number(o.amount) || 0) + (Number(o.tip) || 0) - (Number(o.received) || 0);
+      if (left > 0) due += left;
+    });
+    return { orders: orders.length, customers: Object.keys(cust).length, due: Math.round(due * 100) / 100 };
+  } catch (e) {
+    return {};
+  }
+}
+
+function startLanUdp() {
+  if (lanUdp) return;
+  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  sock.on('error', () => {
+    try { sock.close(); } catch (e) { /* ignore */ }
+    lanUdp = null;
+  });
+  sock.on('message', (msg, rinfo) => {
+    if (msg.toString() !== LAN_PROBE) return;
+    let buf;
+    try {
+      buf = Buffer.from(JSON.stringify({
+        app: 'a9', device: '电脑', port: lanPort || 8766, summary: lanSummaryFromPayload()
+      }));
+    } catch (e) { return; }
+    try { sock.send(buf, rinfo.port, rinfo.address, () => {}); } catch (e) { /* ignore */ }
+  });
+  sock.bind(LAN_UDP_PORT, () => {
+    try { sock.setBroadcast(true); } catch (e) { /* ignore */ }
+  });
+  lanUdp = sock;
+}
+
+function stopLanUdp() {
+  if (!lanUdp) return;
+  try { lanUdp.close(); } catch (e) { /* ignore */ }
+  lanUdp = null;
+}
+
+/** 广播扫描同网段的 A9 设备 */
+function lanDiscover(ms) {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    const found = new Map();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { sock.close(); } catch (e) { /* ignore */ }
+      resolve(Array.from(found.values()));
+    };
+    sock.on('error', finish);
+    sock.on('message', (msg, rinfo) => {
+      try {
+        const j = JSON.parse(msg.toString());
+        if (!j || j.app !== 'a9') return;
+        found.set(j.device + '|' + rinfo.address, {
+          ip: rinfo.address,
+          port: j.port || 8766,
+          device: j.device || '另一台设备',
+          summary: j.summary || {}
+        });
+      } catch (e) { /* 不是我们的包 */ }
+    });
+    sock.bind(0, () => {
+      try { sock.setBroadcast(true); } catch (e) { /* ignore */ }
+      const probe = Buffer.from(LAN_PROBE);
+      lanBroadcasts().forEach((addr) => {
+        try { sock.send(probe, LAN_UDP_PORT, addr, () => {}); } catch (e) { /* ignore */ }
+      });
+    });
+    setTimeout(finish, Math.max(600, Number(ms) || 1500));
+  });
+}
+
+ipcMain.handle('lan:discover', async (_e, ms) => ({ list: await lanDiscover(ms) }));
 ipcMain.handle('lan:request', async (_e, opts) => lanRequest(opts || {}));
 
 ipcMain.handle('lan:start', async (_e, port) => {

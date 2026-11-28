@@ -72,9 +72,34 @@
     };
   }
 
+  /* 钩子必须在任何 persist() 之前赋值：迁移阶段就会写一次库 */
+  /* 数据变更钩子：局域网同步用它把最新数据推给服务端缓存 */
+  var changeHooks = [];
+  /* 出错钩子：写不进 localStorage 时通知界面，别让用户以为记上了 */
+  var errorHooks = [];
+
+  function notifyError(msg) {
+    var arr = errorHooks || [];
+    for (var i = 0; i < arr.length; i++) {
+      try { arr[i](msg); } catch (e) { /* 忽略 */ }
+    }
+  }
+
   function num(v) {
     var n = parseFloat(v);
     return isFinite(n) ? n : 0;
+  }
+
+  function round2(v) {
+    return Math.round((num(v) || 0) * 100) / 100;
+  }
+
+  /** 一笔订单的收款流水总和（不动 o.received，避免读到缓存值） */
+  function sumPayments(o) {
+    var arr = (o && Array.isArray(o.payments)) ? o.payments : [];
+    var s = 0;
+    for (var i = 0; i < arr.length; i++) s += num(arr[i].amount);
+    return round2(s);
   }
 
   var db;
@@ -159,6 +184,22 @@
       o.paidAt = '';
       migrated = true;
     }
+    // 收款流水：老数据只有一个总额，补成一笔；有流水的以流水为准
+    if (!Array.isArray(o.payments)) {
+      o.payments = [];
+      if (o.received > 0) {
+        o.payments.push({ id: 'p' + uid(), date: o.paidAt || o.date, amount: o.received });
+      }
+      migrated = true;
+    } else {
+      var paySum = 0;
+      o.payments.forEach(function (p) { paySum += num(p.amount); });
+      paySum = Math.round(paySum * 100) / 100;
+      if (Math.abs(paySum - o.received) > 0.005) {
+        o.received = paySum;
+        migrated = true;
+      }
+    }
   });
 
   // 清掉超过 30 天的回收站
@@ -222,19 +263,22 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
-  /* 数据变更钩子：局域网同步用它把最新数据推给服务端缓存 */
-  var changeHooks = [];
 
   function persist() {
-    if (!hasStorage) return false;
+    if (!hasStorage) {
+      notifyError('这台设备不能保存数据（localStorage 不可用）');
+      return false;
+    }
     try {
       global.localStorage.setItem(KEY, JSON.stringify(db));
-      for (var i = 0; i < changeHooks.length; i++) {
-        try { changeHooks[i](); } catch (e) { /* 单个钩子出错不影响保存 */ }
+      var hooks = changeHooks || [];
+      for (var i = 0; i < hooks.length; i++) {
+        try { hooks[i](); } catch (e) { /* 单个钩子出错不影响保存 */ }
       }
       return true;
     } catch (e) {
       console.error('[store] 保存失败', e);
+      notifyError('保存失败：本地空间可能满了，先导出备份');
       return false;
     }
   }
@@ -244,6 +288,22 @@
     today: today,
     persist: persist,
     storageOK: hasStorage,
+    /** 保存出错时的回调（界面用它弹提示） */
+    onError: function (fn) {
+      if (typeof fn === 'function') errorHooks.push(fn);
+    },
+    /** 本地占用（字符数，约等于字节） */
+    usage: function () {
+      var total = 0;
+      try {
+        for (var i = 0; i < global.localStorage.length; i++) {
+          var k = global.localStorage.key(i);
+          if (!k || k.indexOf(KEY) !== 0) continue;
+          total += k.length + String(global.localStorage.getItem(k) || '').length;
+        }
+      } catch (e) { return 0; }
+      return total;
+    },
     rankTiers: RANK_UP,
     rankUp: RANK_UP,
     rankDown: RANK_DOWN,
@@ -271,14 +331,103 @@
 
     totalOf: function (o) { return (num(o.amount) || 0) + (num(o.tip) || 0); },
 
-    /** 已收金额归一化：不超过应收 */
+    /** 收款流水：老数据没有 payments，就按「一笔已收」补出来 */
+    paymentsOf: function (o) {
+      if (!o) return [];
+      if (!Array.isArray(o.payments)) {
+        o.payments = [];
+        if (num(o.received) > 0) {
+          o.payments.push({ id: 'p' + uid(), date: o.paidAt || o.date || today(), amount: num(o.received) });
+        }
+      }
+      return o.payments;
+    },
+
+    /** 已收 / 结清 / 收款日期 全部由流水推出来，不再是单独存的数 */
     normalizeReceived: function (o) {
       var t = (num(o.amount) || 0) + (num(o.tip) || 0);
-      var r = num(o.received);
-      if (r < 0) r = 0;
-      if (r > t) r = t;
-      o.received = r;
-      o.paid = t > 0 ? r >= t : false;
+      var arr = this.paymentsOf(o);
+      var sum = 0;
+      arr.forEach(function (p) {
+        var a = round2(p.amount);
+        if (a < 0) a = 0;
+        p.amount = a;
+        if (!p.date) p.date = o.date || today();
+        if (!p.id) p.id = 'p' + uid();
+        sum = round2(sum + a);
+      });
+      // 收超了：从最后一笔往回削，别让「已收」超过应收
+      var over = round2(sum - t);
+      for (var i = arr.length - 1; i >= 0 && over > 0.005; i--) {
+        var cut = Math.min(arr[i].amount, over);
+        arr[i].amount = round2(arr[i].amount - cut);
+        over = round2(over - cut);
+      }
+      o.payments = arr.filter(function (p) { return p.amount > 0.005; });
+      o.received = round2(sumPayments(o));
+      if (o.received > t) o.received = round2(t);
+      o.paid = t > 0 ? o.received >= t - 0.005 : false;
+      // 收款日期 = 流水里最晚的一天
+      var last = '';
+      o.payments.forEach(function (p) { if (p.date > last) last = p.date; });
+      o.paidAt = last;
+      return o;
+    },
+
+    /** 记一笔收款（不超过剩余应收） */
+    addPayment: function (id, amount, date) {
+      var o = this.getOrder(id);
+      if (!o) return null;
+      var t = (num(o.amount) || 0) + (num(o.tip) || 0);
+      var left = round2(t - sumPayments(o));
+      var a = round2(Math.min(num(amount), left));
+      if (a > 0) {
+        var arr = this.paymentsOf(o);
+        arr.push({ id: 'p' + uid(), date: date || today(), amount: a });
+      }
+      this.normalizeReceived(o);
+      o.updatedAt = Date.now();
+      persist();
+      return o;
+    },
+
+    /** 把「已收总额」直接设成某个值：多了补一笔，少了从最后一笔往回扣 */
+    setReceived: function (id, amount, date) {
+      var o = this.getOrder(id);
+      if (!o) return null;
+      var t = (num(o.amount) || 0) + (num(o.tip) || 0);
+      var target = Math.max(0, Math.min(round2(amount), t));
+      var cur = sumPayments(o);
+      var diff = round2(target - cur);
+      var arr = this.paymentsOf(o);
+      if (diff > 0.005) {
+        arr.push({ id: 'p' + uid(), date: date || today(), amount: diff });
+      } else if (diff < -0.005) {
+        var need = -diff;
+        for (var i = arr.length - 1; i >= 0 && need > 0.005; i--) {
+          var cut = Math.min(arr[i].amount, need);
+          arr[i].amount = round2(arr[i].amount - cut);
+          need = round2(need - cut);
+        }
+        o.payments = arr.filter(function (p) { return p.amount > 0.005; });
+      } else if (date && arr.length) {
+        arr[arr.length - 1].date = String(date);
+      }
+      this.normalizeReceived(o);
+      o.updatedAt = Date.now();
+      persist();
+      return o;
+    },
+
+    /** 删掉某一笔收款（记错了用它） */
+    removePayment: function (id, pid) {
+      var o = this.getOrder(id);
+      if (!o) return null;
+      this.paymentsOf(o);
+      o.payments = o.payments.filter(function (p) { return p.id !== pid; });
+      this.normalizeReceived(o);
+      o.updatedAt = Date.now();
+      persist();
       return o;
     },
 
@@ -295,8 +444,10 @@
         tier: String(data.tier || '').trim(),
         amount: num(data.amount),
         tip: num(data.tip),
-        received: num(data.received),
-        /* 收款日期：钱到手那天，统计按它算；没收钱就是空 */
+        received: 0,
+        /* 收款流水：一笔一条，收款日期就是流水里的日期 */
+        payments: [],
+        /* 最后一笔收款日期（由流水推导，保留字段方便读） */
         paidAt: '',
         paid: false,
         status: data.status || 'done',
@@ -316,8 +467,10 @@
         createdAt: Date.now(),
         updatedAt: Date.now()
       };
+      if (num(data.received) > 0) {
+        o.payments.push({ id: 'p' + uid(), date: data.paidAt || o.date, amount: num(data.received) });
+      }
       this.normalizeReceived(o);
-      if (o.received > 0) o.paidAt = data.paidAt || o.date || today();
       db.orders.unshift(o);
       persist();
       return o;
@@ -326,22 +479,37 @@
     updateOrder: function (id, patch) {
       var o = this.getOrder(id);
       if (!o) return null;
+      var prevRecv = sumPayments(o);
+      var recvGiven = Object.prototype.hasOwnProperty.call(patch, 'received');
+      var dateGiven = patch.paidAt ? String(patch.paidAt) : '';
       for (var k in patch) {
         if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
-        if (k === 'amount' || k === 'tip' || k === 'received') o[k] = num(patch[k]);
+        if (k === 'received' || k === 'paidAt') continue;   // 这两个折进流水
+        if (k === 'amount' || k === 'tip') o[k] = num(patch[k]);
         else o[k] = patch[k];
       }
-      this.normalizeReceived(o);
-      // 收款日期跟着金额走：有钱进来就记今天（除非明确传了日期），清零就一起清掉
-      if (Object.prototype.hasOwnProperty.call(patch, 'received') ||
-          Object.prototype.hasOwnProperty.call(patch, 'paidAt')) {
-        if (o.received > 0) {
-          if (patch.paidAt) o.paidAt = String(patch.paidAt);
-          else if (!o.paidAt) o.paidAt = today();
-        } else {
-          o.paidAt = '';
+      var arr = this.paymentsOf(o);
+      if (recvGiven) {
+        var t = (num(o.amount) || 0) + (num(o.tip) || 0);
+        var target = Math.max(0, Math.min(round2(patch.received), t));
+        var diff = round2(target - prevRecv);
+        if (diff > 0.005) {
+          arr.push({ id: 'p' + uid(), date: dateGiven || today(), amount: diff });
+        } else if (diff < -0.005) {
+          var need = -diff;
+          for (var i = arr.length - 1; i >= 0 && need > 0.005; i--) {
+            var cut = Math.min(arr[i].amount, need);
+            arr[i].amount = round2(arr[i].amount - cut);
+            need = round2(need - cut);
+          }
+          o.payments = arr.filter(function (p) { return p.amount > 0.005; });
+        } else if (dateGiven && arr.length) {
+          arr[arr.length - 1].date = dateGiven;
         }
+      } else if (dateGiven && arr.length) {
+        arr[arr.length - 1].date = dateGiven;
       }
+      this.normalizeReceived(o);
       o.updatedAt = Date.now();
       persist();
       return o;
@@ -550,6 +718,7 @@
             amount: num(p.amount),
             tip: num(p.tip),
             received: 0,
+            payments: [],
             paidAt: '',
             paid: false,
             status: 'todo',
@@ -588,6 +757,7 @@
         amount: num(src.amount),
         tip: num(src.tip),
         received: 0,
+        payments: [],
         paidAt: '',
         paid: false,
         status: 'todo',
@@ -754,6 +924,9 @@
           amount: num(o.amount),
           tip: num(o.tip),
           received: recv,
+          payments: Array.isArray(o.payments) ? o.payments.map(function (p) {
+            return { id: p.id || ('p' + uid()), date: p.date || o.date || today(), amount: num(p.amount) };
+          }) : (recv > 0 ? [{ id: 'p' + uid(), date: o.paidAt || o.date || today(), amount: recv }] : []),
           paidAt: typeof o.paidAt === 'string' ? o.paidAt : (recv > 0 ? (o.date || today()) : ''),
           paid: false,
           status: o.status === 'todo' || o.status === 'doing' ? o.status : 'done',

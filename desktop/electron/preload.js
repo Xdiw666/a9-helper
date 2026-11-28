@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('A9Lan', {
   setPayload: (json) => ipcRenderer.invoke('lan:setPayload', json),
   respond: (payload) => ipcRenderer.invoke('lan:respond', payload),
   request: (opts) => ipcRenderer.invoke('lan:request', opts),
+  discover: (ms) => ipcRenderer.invoke('lan:discover', ms),
   onEvent: (cb) => {
     ipcRenderer.on('lan:event', (_e, data) => {
       try { cb(data); } catch (err) { /* 忽略渲染层异常 */ }
