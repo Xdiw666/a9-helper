@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.1';
+  var APP_VERSION = '1.6.2';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -2935,6 +2935,12 @@
     indReady = true;
   }
 
+  var mainCache = null;
+  function mainScroller() {
+    if (!mainCache || !mainCache.isConnected) mainCache = document.querySelector('.main');
+    return mainCache;
+  }
+
   function render(opts) {
     opts = opts || {};
     var t = TITLES[ui.tab] || TITLES.dashboard;
@@ -2963,20 +2969,25 @@
     }
 
     var y = typeof opts.scroll === 'number' ? opts.scroll : 0;
-    try { window.scrollTo(0, y); } catch (e) { /* 某些环境不支持 */ }
+    // 桌面滚动载体是 .main，手机是 window；都直接跳，不要平滑滚动
+    var mEl = mainScroller();
+    if (mEl) mEl.scrollTop = y;
+    try { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); }
+    catch (e) { try { window.scrollTo(0, y); } catch (e2) { /* 忽略 */ } }
     v.scrollTop = y;
   }
 
   function switchTab(tab) {
     if (!TITLES[tab]) return;
-    if (tab === ui.tab) { render({ scroll: 0 }); return; }   // 再点当前 tab：回到顶部
-    ui.scroll[ui.tab] = window.scrollY || 0;
+    // 切页一律回到最顶上，不保留、也不播放滚动动画
+    if (tab === ui.tab) { render({ scroll: 0 }); return; }
     ui.tab = tab;
-    render({ scroll: ui.scroll[tab] || 0, animate: true });
+    render({ scroll: 0, animate: true });
   }
 
   /* ---------------- 点击水波纹 ---------------- */
-  var RIPPLE_SEL = '.btn,.nav-item,.tabbar a,.chip-btn,.chip-pick,.order-row,.cust-card,' +
+  // 侧栏和底栏不给水波纹（会掉帧），它们用 CSS 的按下反馈
+  var RIPPLE_SEL = '.btn,.chip-btn,.chip-pick,.order-row,.cust-card,' +
     '.alert-item,.mini-row,.icon-btn,.status-menu button,.more-toggle,.seg button,.switch';
 
   var waveEl = null, waveX = 0, waveY = 0;
@@ -4033,6 +4044,16 @@
   if (!Store.storageOK) {
     setTimeout(function () { toast('浏览器禁用了本地存储，数据可能无法保存'); }, 600);
   }
+
+  /* 切页动画播完就摘掉类：不然整块内容一直挂在动画状态里，滑动会发涩 */
+  (function dropTabIn() {
+    var vEl = document.getElementById('view');
+    if (!vEl) return;
+    vEl.addEventListener('animationend', function (e) {
+      if (e.target !== vEl || e.animationName !== 'tabInFx') return;
+      vEl.classList.remove('tab-in');
+    });
+  })();
 
   /* 窗口尺寸变化：滑块重新归位（不播放动画） */
   var rzT;
