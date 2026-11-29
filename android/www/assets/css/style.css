@@ -870,7 +870,6 @@ a.btn{text-decoration:none;}
 }
 .modal-root.on{display:flex;animation:fade .16s ease both;}
 @keyframes fade{from{opacity:0}to{opacity:1}}
-@keyframes tabIn{from{opacity:.35;transform:translateY(7px)}to{opacity:1;transform:none}}
 @keyframes sheetUp{from{transform:translateY(26px);opacity:.6}to{transform:none;opacity:1}}
 .modal{
   width:100%;max-width:580px;max-height:92vh;
@@ -1244,8 +1243,6 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   .ct-grid{grid-template-columns:1fr;}
   .sug{max-height:158px;}
 
-  /* 切 tab 时的淡入上移，代替网页式的瞬间切换 */
-  .view.tab-in{animation:tabIn .18s cubic-bezier(.22,.9,.3,1) both;}
   /* 弹窗从底部滑上来（原生 bottom sheet 的手感） */
   .modal-root.on .modal{animation:sheetUp .24s cubic-bezier(.22,.9,.3,1) both;}
   .modal-root.on{animation:fade .16s ease both;}
@@ -1273,24 +1270,9 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
 }
 
 /* ==========================================================
-   动效层（v1.6.1 精简）
-   只留：侧栏滑块 / 底栏指示条 / 切页模糊 / 删单收起 / 骨架屏
+   动效层（v1.6.7：只留「手机底栏指示条」和「启动骨架屏」）
+   侧栏滑块、切页淡入/模糊、删单收起都已去掉
    ========================================================== */
-
-/* ── 侧边栏滑块 ── */
-.nav{position:relative;}
-.nav-pill{
-  position:absolute;left:0;right:0;top:0;height:0;border-radius:11px;opacity:0;
-  background:linear-gradient(90deg,rgba(255,106,26,.16),rgba(255,106,26,.03));
-  border:1px solid rgba(255,106,26,.26);
-  pointer-events:none;z-index:0;
-  /* 只动 transform，height 不做过渡：高度变化会触发布局，那才是掉帧来源 */
-  transition:transform .26s cubic-bezier(.22,.9,.3,1),opacity .18s;
-  will-change:transform;
-}
-.nav-item{position:relative;z-index:1;}
-.nav-item.active,
-.nav-item.active:hover{background:transparent;border-color:transparent;box-shadow:none;}
 
 /* ── 底栏指示条（只有手机看得到） ── */
 .tab-ind{
@@ -1300,14 +1282,6 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   pointer-events:none;z-index:2;
   transition:transform .3s cubic-bezier(.22,.9,.3,1),opacity .2s;
 }
-
-/* ── 切页：淡入 + 上浮 + 模糊归零 ── */
-@keyframes tabInFx{
-  0%{opacity:0;transform:translateY(9px) scale(.995);filter:blur(3px);}
-  55%{opacity:1;filter:none;}
-  100%{opacity:1;transform:none;filter:none;}
-}
-.view.tab-in{animation:tabInFx .2s cubic-bezier(.22,.9,.3,1) both;}
 
 /* ── 侧栏 / 底栏：按压物理压缩 + 释放轻微超调回弹（不用水波纹） ──
    两个要点：
@@ -1328,13 +1302,14 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   transition:background .1s ease,box-shadow .1s ease,
              transform .1s cubic-bezier(.4,0,.7,1);
 }
-/* 选中的那项底下已经有橙色块了：再叠白光和黑内阴影会显脏，
-   而且它一缩小，橙色块不动就会露出缝。所以这里只压一点暖光、不缩放 */
+/* 选中的那项自带橙色底：按下时不要被白光盖成灰白（那才是最突兀的），
+   只把橙色调深一档，压缩幅度和其它项完全一致 */
 .nav-item.active:active{
-  transform:translateZ(0);
-  background:rgba(255,106,26,.09);
-  box-shadow:inset 0 0 0 1px rgba(255,140,80,.32);
-  transition:background .12s ease,box-shadow .12s ease;
+  transform:translateZ(0) scale(.96);
+  background:linear-gradient(90deg,rgba(255,106,26,.30),rgba(255,106,26,.07));
+  box-shadow:inset 0 0 22px rgba(255,106,26,.10),inset 0 2px 8px rgba(0,0,0,.26);
+  transition:background .1s ease,box-shadow .1s ease,
+             transform .1s cubic-bezier(.4,0,.7,1);
 }
 
 .tabbar a{
@@ -1363,10 +1338,6 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   contain-intrinsic-size:auto 136px;
 }
 
-/* ── 删单：先往右滑淡出，再重排 ── */
-@keyframes rowOutFx{to{opacity:0;transform:translateX(16px);}}
-.row-out{animation:rowOutFx .19s ease-in forwards;pointer-events:none;}
-
 /* ── 启动骨架屏（index.html 里预置，首帧就能看到） ── */
 .skel{padding:2px;}
 .skel i,.skel .sk-line{
@@ -1390,10 +1361,8 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
   .skel-card{height:150px;}
 }
 
-/* ── 系统开了「减少动态效果」：去掉模糊、位移和闪烁 ── */
+/* ── 系统开了「减少动态效果」：去掉位移和闪烁 ── */
 @media (prefers-reduced-motion: reduce){
-  .view.tab-in{animation:none;}
-  .nav-pill,.tab-ind{transition:none;}
-  .row-out{animation:none;}
+  .tab-ind{transition:none;}
   .skel i,.skel .sk-line{animation:none;}
 }

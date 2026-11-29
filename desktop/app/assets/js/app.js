@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.6';
+  var APP_VERSION = '1.6.7';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -2971,34 +2971,12 @@
   /* ==========================================================
      渲染 + 事件
      ========================================================== */
-  /* ---------------- 动效：导航滑块 ---------------- */
-  var pillReady = false, indReady = false;
+  /* ---------------- 动效：底栏指示条 ---------------- */
+  var indReady = false;
 
   /** 系统要求减少动态效果时，不做位移动画 */
   function reduceMotion() {
     try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
-  }
-
-  var pillTab = '';
-  /** 侧边栏选中块滑过去（首帧、缩放、减少动效时直接归位） */
-  function moveNavPill(instant) {
-    var nav = document.getElementById('sideNav');
-    var pill = document.getElementById('navPill');
-    if (!nav || !pill) return;
-    // tab 没变就别再算了：读 offsetTop/offsetHeight 会强制整页布局，
-    // 在几十单的页面上（改状态、收款后重绘）这笔开销很不划算
-    if (!instant && pillTab === ui.tab) return;
-    if (getComputedStyle(nav).display === 'none') { pill.style.opacity = '0'; pillTab = ''; return; }
-    var act = nav.querySelector('.nav-item.active');
-    if (!act) { pill.style.opacity = '0'; pillTab = ''; return; }
-    var jump = instant || !pillReady || reduceMotion();
-    if (jump) pill.style.transition = 'none';
-    pill.style.transform = 'translateY(' + act.offsetTop + 'px)';
-    pill.style.height = act.offsetHeight + 'px';
-    pill.style.opacity = '1';
-    if (jump) { void pill.offsetWidth; pill.style.transition = ''; }
-    pillReady = true;
-    pillTab = ui.tab;
   }
 
   var indTab = '';
@@ -3021,29 +2999,6 @@
     indTab = ui.tab;
   }
 
-  /* 切页动画：优先用 WAAPI 播，避免 `void offsetWidth` 那次整页强制布局
-     （90 单的列表上，这一下同步布局就是几十毫秒） */
-  function playTabIn(v) {
-    if (reduceMotion()) return;
-    if (v.animate) {
-      try {
-        if (v._tabAnim) v._tabAnim.cancel();
-        v._tabAnim = v.animate([
-          { opacity: 0, transform: 'translateY(9px) scale(.995)', filter: 'blur(3px)' },
-          { opacity: 1, filter: 'blur(0px)', offset: 0.55 },
-          { opacity: 1, transform: 'none', filter: 'none' }
-        ], { duration: 200, easing: 'cubic-bezier(.22,.9,.3,1)', fill: 'both' });
-        v._tabAnim.onfinish = function () {
-          if (v._tabAnim) { v._tabAnim.cancel(); v._tabAnim = null; }
-        };
-        return;
-      } catch (e) { /* 老内核退回 CSS 动画 */ }
-    }
-    v.classList.remove('tab-in');
-    void v.offsetWidth;
-    v.classList.add('tab-in');
-  }
-
   var mainCache = null;
   function mainScroller() {
     if (!mainCache || !mainCache.isConnected) mainCache = document.querySelector('.main');
@@ -3059,17 +3014,14 @@
     else v.innerHTML = viewSettings();
   }
 
-  /** 内容进去之后的收尾：导航态、图表、滑块、动画、滚动归位、列表填充 */
+  /** 内容进去之后的收尾：导航态、图表、底栏指示条、滚动归位、列表填充 */
   function afterFill(v, opts, deferList) {
     document.querySelectorAll('[data-tab]').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-tab') === ui.tab);
     });
     syncAllCsel();
     paintCharts();
-    moveNavPill(!opts.animate);
     moveTabInd(!opts.animate);
-
-    if (opts.animate) playTabIn(v);
 
     // 列表再缓一帧：把「建外壳」和「建列表」拆到两帧，单帧不会顶到 100ms
     // 注意：不能写成 requestAnimationFrame(refreshCustGrid) —— rAF 会把时间戳当第一个参数传进去
@@ -3121,12 +3073,11 @@
     // 切页一律回到最顶上，不保留、也不播放滚动动画
     if (tab === ui.tab) { render({ scroll: 0 }); return; }
     ui.tab = tab;
-    // 先把高亮和滑块动起来（几乎不耗时），让动画先提交到合成线程；
-    // 整页重建放在下一帧，否则重建那几百毫秒会把滑块动画一起拖住
+    // 先把高亮切好（几乎不耗时），整页重建放到下一帧：
+    // 重建那几十毫秒不要和高亮、指示条一起抢同一帧
     document.querySelectorAll('[data-tab]').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-tab') === tab);
     });
-    moveNavPill(false);
     moveTabInd(false);
     if (isHeadlessDom()) { render({ scroll: 0, animate: true }); return; }
     var seq = ++tabSeq;
@@ -3790,19 +3741,9 @@
         var od = Store.getOrder(id);
         if (!od) break;
         if (confirm('把「' + od.customer + ' · ¥' + money(totalOf(od)) + '」移到回收站？\n30 天内都能在设置里找回。')) {
-          var dro = document.querySelector('.order-row[data-id="' + id + '"]');
-          if (dro && !reduceMotion()) {
-            dro.classList.add('row-out');
-            setTimeout(function () {
-              Store.deleteOrder(id);
-              toast('已删除');
-              render();
-            }, 180);
-          } else {
-            Store.deleteOrder(id);
-            toast('已删除');
-            render();
-          }
+          Store.deleteOrder(id);
+          toast('已删除');
+          render();
         }
         break;
       }
@@ -4196,16 +4137,6 @@
     setTimeout(function () { toast('浏览器禁用了本地存储，数据可能无法保存'); }, 600);
   }
 
-  /* 切页动画播完就摘掉类：不然整块内容一直挂在动画状态里，滑动会发涩 */
-  (function dropTabIn() {
-    var vEl = document.getElementById('view');
-    if (!vEl) return;
-    vEl.addEventListener('animationend', function (e) {
-      if (e.target !== vEl || e.animationName !== 'tabInFx') return;
-      vEl.classList.remove('tab-in');
-    });
-  })();
-
   /* 禁止双指/双击缩放：viewport 对安卓生效，iOS 只认手势事件 */
   (function lockZoom() {
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) {
@@ -4219,13 +4150,12 @@
     }
   })();
 
-  /* 窗口尺寸变化：滑块重新归位（不播放动画） */
+  /* 窗口尺寸变化：底栏指示条重新归位（不播放动画） */
   var rzT;
   window.addEventListener('resize', function () {
     clearTimeout(rzT);
     rzT = setTimeout(function () {
-      pillTab = ''; indTab = '';
-      moveNavPill(true);
+      indTab = '';
       moveTabInd(true);
     }, 120);
   });

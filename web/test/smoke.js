@@ -109,7 +109,7 @@ ok('老客徽标', viewHTML().includes('老客'));
 
 // 统计页
 click(d.querySelector('.nav-item[data-tab="stats"]'));
-ok('统计 KPI', viewHTML().includes('近 6 个月收入'));
+ok('统计 KPI', viewHTML().includes('近 6 个月收款'));
 ok('统计有范围切换', d.querySelectorAll('#rangeSeg button').length === 5, d.querySelectorAll('#rangeSeg button').length + ' 档');
 ok('统计有项目占比', viewHTML().includes('收入结构'));
 
@@ -117,6 +117,15 @@ ok('统计有项目占比', viewHTML().includes('收入结构'));
 click(d.querySelector('.nav-item[data-tab="settings"]'));
 ok('设置页', viewHTML().includes('数据备份'));
 ok('设置页有预设', d.querySelectorAll('.tag-x').length > 0, d.querySelectorAll('.tag-x').length);
+
+// 动效（v1.6.7：只留「手机底栏指示条」和「启动骨架屏」）
+ok('侧栏已不再有滑块', !d.getElementById('navPill'));
+ok('底栏指示条已就位', !!d.getElementById('tabInd'));
+d.querySelector('.main').scrollTop = 600;
+click(d.querySelector('.nav-item[data-tab="orders"]'));
+ok('切页不再挂 tab-in 类', !d.getElementById('view').classList.contains('tab-in'), d.getElementById('view').className);
+ok('切页立刻回到顶部', d.querySelector('.main').scrollTop === 0, d.querySelector('.main').scrollTop);
+click(d.querySelector('.nav-item[data-tab="settings"]'));
 
 // 新建订单
 click(d.querySelector('[data-act="new-order"]'));
@@ -475,7 +484,7 @@ click(d.querySelector('.nav-item[data-tab="stats"]'));
 click(d.querySelector('#rangeSeg [data-v="1m"]'));
 ok('切到本月', d.querySelector('#rangeSeg .on').getAttribute('data-v') === '1m');
 click(d.querySelector('#rangeSeg [data-v="all"]'));
-ok('切到全部', d.querySelector('#rangeSeg .on').getAttribute('data-v') === 'all' && viewHTML().includes('最近 12 个月收入'));
+ok('切到全部', d.querySelector('#rangeSeg .on').getAttribute('data-v') === 'all' && viewHTML().includes('最近 12 个月收款'));
 
 // 首页备份提醒
 click(d.querySelector('.nav-item[data-tab="dashboard"]'));
@@ -686,7 +695,7 @@ w.__exited = false;
 // 切 tab 会记住滚动位置（原生 App 的手感）
 click(d.querySelector('.nav-item[data-tab="orders"]'));
 ok('切到订单页', d.querySelector('.nav-item[data-tab="orders"]').classList.contains('active'));
-ok('内容有入场动画类', d.getElementById('view').classList.contains('tab-in'));
+ok('内容不再挂入场动画类', !d.getElementById('view').classList.contains('tab-in'));
 
 // 平台顺序：安卓第一（记单默认就是安卓）
 ok('平台顺序安卓第一', w.Store.settings().platforms[0] === '安卓', w.Store.settings().platforms.join('/'));
@@ -745,6 +754,36 @@ ok('点复制不报错', true);
 // 导出
 let exported = w.Store.exportJSON();
 ok('导出 JSON 可解析', JSON.parse(exported).orders.length >= 10, JSON.parse(exported).orders.length + ' 单');
+
+// 收款日期（统计按这天落账）
+const paidOne = w.Store.orders().filter((o) => o.received > 0)[0];
+ok('收款单自带收款日期', !!paidOne.paidAt && paidOne.paidAt === paidOne.date, paidOne.paidAt);
+const crossMonth = w.Store.addOrder({ customer: '跨月收款', amount: 100, tip: 0, received: 100, status: 'done', date: daysAgo(40) });
+ok('新单默认按接单日收款', crossMonth.paidAt === daysAgo(40), crossMonth.paidAt);
+w.Store.updateOrder(crossMonth.id, { received: 100, paidAt: iso(today) });
+ok('收款日期可改成今天', w.Store.getOrder(crossMonth.id).paidAt === iso(today), w.Store.getOrder(crossMonth.id).paidAt);
+w.Store.toggleOrderPin(crossMonth.id);
+w.Store.updateOrder(crossMonth.id, { received: 0 });
+ok('已收清零则收款日期清空', w.Store.getOrder(crossMonth.id).paidAt === '', w.Store.getOrder(crossMonth.id).paidAt);
+
+// 分期收款流水
+const splitOrder = w.Store.addOrder({ customer: '分期客', amount: 300, status: 'done', date: daysAgo(10) });
+w.Store.addPayment(splitOrder.id, 100, daysAgo(10));
+w.Store.addPayment(splitOrder.id, 120, daysAgo(3));
+const so = w.Store.getOrder(splitOrder.id);
+ok('流水两笔', so.payments.length === 2, so.payments.length);
+ok('已收 = 两笔之和', so.received === 220, so.received);
+ok('收款日取最晚一笔', so.paidAt === daysAgo(3), so.paidAt);
+ok('三笔金额对得上', Math.abs(so.payments.reduce((a, p) => a + p.amount, 0) - 220) < 0.001);
+w.Store.addPayment(splitOrder.id, 999, daysAgo(0));
+ok('收款不超过应收', w.Store.getOrder(splitOrder.id).received === 300, w.Store.getOrder(splitOrder.id).received);
+ok('超额按剩余补齐', w.Store.getOrder(splitOrder.id).payments.slice(-1)[0].amount === 80, w.Store.getOrder(splitOrder.id).payments.slice(-1)[0].amount);
+const pid = w.Store.getOrder(splitOrder.id).payments[0].id;
+w.Store.removePayment(splitOrder.id, pid);
+ok('删单笔流水', w.Store.getOrder(splitOrder.id).payments.length === 2, w.Store.getOrder(splitOrder.id).payments.length);
+ok('删后已收同步', w.Store.getOrder(splitOrder.id).received === 200, w.Store.getOrder(splitOrder.id).received);
+w.Store.setReceived(splitOrder.id, 50, daysAgo(0));
+ok('直接改总额会削流水', w.Store.getOrder(splitOrder.id).received === 50, w.Store.getOrder(splitOrder.id).received);
 
 // 图表函数边界
 ok('空柱状图不崩', typeof w.Charts.bars([{ label: 'x', value: 0 }]) === 'string');
