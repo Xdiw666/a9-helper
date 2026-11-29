@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.7';
+  var APP_VERSION = '1.6.8';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -151,9 +151,10 @@
     try { return /jsdom/i.test(navigator.userAgent || ''); } catch (e) { return false; }
   }
 
-  /* 图表不阻塞切页：要么放到下一帧，且先集中读宽度再集中写入
-     —— 原来每张图「读宽度→写 innerHTML→再读下一张」会反复强制重排，是点导航掉帧的主因之一 */
-  function paintCharts() {
+  /* 图表不阻塞切页：先集中读宽度再集中写入
+     —— 原来每张图「读宽度→写 innerHTML→再读下一张」会反复强制重排
+     now=true 时当场画（切页换内容的同一帧里画完，图表区不会先空一帧再出现） */
+  function paintCharts(now) {
     var ids = Object.keys(pendingCharts);
     if (!ids.length) return;
     ids.forEach(function (id) {
@@ -177,7 +178,7 @@
       });
     }
 
-    if (isHeadlessDom()) { run(); return; }
+    if (now || isHeadlessDom()) { run(); return; }
     if (chartRaf) cancelAnimationFrame(chartRaf);
     chartRaf = requestAnimationFrame(function () { chartRaf = 0; run(); });
   }
@@ -3015,21 +3016,19 @@
   }
 
   /** 内容进去之后的收尾：导航态、图表、底栏指示条、滚动归位、列表填充 */
-  function afterFill(v, opts, deferList) {
+  function afterFill(v, opts) {
     document.querySelectorAll('[data-tab]').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-tab') === ui.tab);
     });
     syncAllCsel();
-    paintCharts();
+    // 图表当场画：和换内容同一帧，图表区不会先空一帧再出现
+    paintCharts(true);
     moveTabInd(!opts.animate);
 
-    // 列表再缓一帧：把「建外壳」和「建列表」拆到两帧，单帧不会顶到 100ms
-    // 注意：不能写成 requestAnimationFrame(refreshCustGrid) —— rAF 会把时间戳当第一个参数传进去
-    if (ui.tab === 'orders') {
-      if (deferList) requestAnimationFrame(function () { refreshOrderList(); }); else refreshOrderList();
-    } else if (ui.tab === 'customers') {
-      if (deferList) requestAnimationFrame(function () { refreshCustGrid(); }); else refreshCustGrid();
-    }
+    // 列表也当场铺第一屏（本来就只有十几条，几毫秒），
+    // 剩下的照样交给 whenIdle 慢慢补 —— 这样页面上不会有「先空一块再长出来」的一帧
+    if (ui.tab === 'orders') refreshOrderList();
+    else if (ui.tab === 'customers') refreshCustGrid();
 
     var y = typeof opts.scroll === 'number' ? opts.scroll : 0;
     // 桌面滚动载体是 .main，手机是 window；都直接跳，不要平滑滚动
@@ -3042,6 +3041,21 @@
 
   var renderSeq = 0;
 
+  /* 页面渐入：只做 opacity。
+     不碰 transform / filter / blur —— 那些会触发重新栅格化，长列表上就是掉帧；
+     纯 opacity 走合成层，几乎不花主线程时间。 */
+  function playViewIn(v) {
+    if (!v || !v.animate || reduceMotion()) return;
+    try {
+      if (v._inFx) { v._inFx.cancel(); v._inFx = null; }
+      v._inFx = v.animate([{ opacity: 0 }, { opacity: 1 }],
+        { duration: 190, easing: 'cubic-bezier(.25,.8,.4,1)' });
+      v._inFx.onfinish = function () {
+        if (v._inFx) { v._inFx.cancel(); v._inFx = null; }
+      };
+    } catch (e) { /* 老内核不做渐变，直接显示 */ }
+  }
+
   function render(opts) {
     opts = opts || {};
     var t = TITLES[ui.tab] || TITLES.dashboard;
@@ -3050,41 +3064,46 @@
 
     var v = $('#view');
 
-    // 切页时拆帧：先把旧内容销毁（几十张卡片的销毁本身就要钱），
-    // 下一帧再建新内容，避免「销毁 + 构建」挤在同一帧里顶到一两百毫秒
-    if (opts.animate && !isHeadlessDom() && v.firstChild) {
+    /* 切页拆成两帧，但**中途绝不清空 #view**：
+       新内容先装配在离屏容器里（屏幕上还是旧页面），装好了整体换上去。
+       原来的写法是「先 innerHTML='' 清空，下一帧再重建」，
+       中间必然露出一帧空白 —— 手机上偶尔掉帧就是两三帧，
+       正好落在图表那块，看起来就是「收入结构闪了几帧」。 */
+    if (opts.animate && !isHeadlessDom()) {
       var seq = ++renderSeq;
-      v.innerHTML = '';
+      var box = document.createElement('div');     // 离屏：没挂进文档，不会上屏
       requestAnimationFrame(function () {
         if (seq !== renderSeq) return;
-        fillView(v);
-        afterFill(v, opts, true);
+        fillView(box);                             // 第 1 帧：离屏装配
+        requestAnimationFrame(function () {
+          if (seq !== renderSeq) return;
+          var frag = document.createDocumentFragment();
+          while (box.firstChild) frag.appendChild(box.firstChild);
+          // 一次换上去：旧节点销毁和新节点插入之间没有绘制机会，中间态不会被看到
+          if (v.replaceChildren) v.replaceChildren(frag);
+          else { while (v.firstChild) v.removeChild(v.firstChild); v.appendChild(frag); }
+          afterFill(v, opts);                // 第 2 帧：收尾 + 图表
+          playViewIn(v);                           // 渐入
+        });
       });
       return;
     }
 
     fillView(v);
-    afterFill(v, opts, false);
+    afterFill(v, opts);
   }
 
-  var tabSeq = 0;
   function switchTab(tab) {
     if (!TITLES[tab]) return;
     // 切页一律回到最顶上，不保留、也不播放滚动动画
     if (tab === ui.tab) { render({ scroll: 0 }); return; }
     ui.tab = tab;
-    // 先把高亮切好（几乎不耗时），整页重建放到下一帧：
-    // 重建那几十毫秒不要和高亮、指示条一起抢同一帧
+    // 高亮和指示条先切好（几乎不耗时），整页装配交给 render 拆帧
     document.querySelectorAll('[data-tab]').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-tab') === tab);
     });
     moveTabInd(false);
-    if (isHeadlessDom()) { render({ scroll: 0, animate: true }); return; }
-    var seq = ++tabSeq;
-    requestAnimationFrame(function () {
-      if (seq !== tabSeq) return;          // 这期间又点了别的 tab
-      render({ scroll: 0, animate: true });
-    });
+    render({ scroll: 0, animate: true });
   }
 
   /* ---------------- 点击水波纹 ---------------- */

@@ -178,7 +178,7 @@
     var size = opt.size || 190;
     var cx = size / 2, cy = size / 2, R = size / 2 - 3, r = R * 0.635;
     var total = items.reduce(function (a, b) { return a + (b.value || 0); }, 0);
-    var s = '<svg class="chart" viewBox="0 0 ' + size + ' ' + size + '" style="max-width:' + size + 'px;margin:0 auto">';
+    var s = '<svg class="chart" viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" style="max-width:' + size + 'px;margin:0 auto">';
 
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + ((R + r) / 2) + '" fill="none" stroke="rgba(255,255,255,.05)" stroke-width="' + (R - r) + '"/>';
 
