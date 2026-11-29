@@ -1,6 +1,6 @@
 {
   "name": "nitro-ledger",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Nitro Ledger - Asphalt 9 boost order book",
   "main": "electron/main.js",
   "author": "Nitro Ledger",

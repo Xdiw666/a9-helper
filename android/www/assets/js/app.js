@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.3';
+  var APP_VERSION = '1.6.4';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -1154,15 +1154,36 @@
       '</div></div>';
   }
 
+  /* 订单列表分片渲染：一次塞 40 多行会在低端机上明显卡一下（innerHTML 解析 + 布局都在主线程）。
+     先铺满一屏（14 行），剩下的按帧追加，切页动画就能立刻跑起来。 */
+  var listSeq = 0;
+  var ORDER_FIRST = 14, ORDER_STEP = 18;
+
   function refreshOrderList() {
     var list = filteredOrders();
     var wrap = $('#orderList');
     if (!wrap) return;
+    var seq = ++listSeq;
     if (!list.length) {
       wrap.innerHTML = '<div class="empty" style="padding:44px 20px"><div class="e-ico">' + ICON_EMPTY + '</div>' +
         '<h4>没有符合条件的记录</h4><p>换个筛选条件，或者记一单新的。</p></div>';
     } else {
-      wrap.innerHTML = list.map(orderRowHTML).join('');
+      var rows = list.map(orderRowHTML);
+      if (isHeadlessDom() || rows.length <= ORDER_FIRST) {
+        wrap.innerHTML = rows.join('');
+      } else {
+        wrap.innerHTML = rows.slice(0, ORDER_FIRST).join('');
+        var i = ORDER_FIRST;
+        var pump = function () {
+          if (seq !== listSeq) return;                  // 期间又渲染过一次，这批作废
+          var el = document.getElementById('orderList');
+          if (!el) return;
+          el.insertAdjacentHTML('beforeend', rows.slice(i, i + ORDER_STEP).join(''));
+          i += ORDER_STEP;
+          if (i < rows.length) requestAnimationFrame(pump);
+        };
+        requestAnimationFrame(pump);
+      }
     }
     var paid = sum(list, receivedOf);
     var all = sum(list, totalOf);
