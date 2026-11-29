@@ -65,7 +65,9 @@
         platforms: ['安卓', 'iOS', '其他'],
         channels: CHANNELS.slice(),
         services: DEFAULT_SERVICES.slice(),
-        templates: []
+        templates: [],
+        /* 动效档位：full 完整 / lite 精简 / off 关闭 */
+        motion: 'full'
       },
       customerMeta: {},
       orders: []
@@ -210,6 +212,10 @@
   if (db.orders.length !== before) migrated = true;
 
   if (!Array.isArray(db.settings.templates)) db.settings.templates = [];
+  if (['full', 'lite', 'off'].indexOf(db.settings.motion) < 0) {
+    db.settings.motion = 'full';
+    migrated = true;
+  }
   if (!Array.isArray(db.settings.channels)) db.settings.channels = CHANNELS.slice();
 
   if (migrated) persist();
@@ -611,6 +617,12 @@
     },
     setPlatforms: function (arr) {
       db.settings.platforms = arr;
+      persist();
+    },
+    /** 动效档位：full / lite / off */
+    setMotion: function (v) {
+      if (['full', 'lite', 'off'].indexOf(v) < 0) return;
+      db.settings.motion = v;
       persist();
     },
 

@@ -98,7 +98,9 @@
         '<stop offset="0%" stop-color="' + (isLast ? '#ff9350' : '#ff6a1a') + '" stop-opacity="' + (v > 0 ? .95 : .2) + '"/>' +
         '<stop offset="100%" stop-color="#ff5b1a" stop-opacity="' + (v > 0 ? .32 : .06) + '"/>' +
         '</linearGradient></defs>';
-      s += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) +
+      s += '<rect class="bar' + (opt.anim === false ? '' : ' anim') + '" style="--d:' +
+        Math.min(i, 12) * 14 + 'ms" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) +
+        '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) +
         '" rx="' + Math.min(4, bw / 2).toFixed(1) + '" fill="url(#' + gid + ')"' +
         (dim ? ' opacity=".4"' : '') +
         (i === active && v > 0 ? ' stroke="#ffc08d" stroke-width="1.2"' : '') + '/>';

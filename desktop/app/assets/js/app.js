@@ -107,7 +107,21 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.5.8';
+  var APP_VERSION = '1.6.0';
+
+  /* ---------------- 动效档位 ---------------- */
+  /** full 完整 / lite 精简 / off 关闭 */
+  function motionLevel() {
+    var m = Store.settings().motion;
+    return (m === 'lite' || m === 'off') ? m : 'full';
+  }
+  function motionOn() { return motionLevel() !== 'off'; }
+  function motionFull() { return motionLevel() === 'full'; }
+  function applyMotion() {
+    var lv = motionLevel();
+    document.body.classList.remove('motion-full', 'motion-lite', 'motion-off');
+    document.body.classList.add('motion-' + lv);
+  }
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -127,6 +141,8 @@
     for (k in st.opts) if (Object.prototype.hasOwnProperty.call(st.opts, k)) o[k] = st.opts[k];
     o.w = w;
     o.active = st.active;
+    o.anim = !st.drawn;      // 只有第一次画的时候播放生长动画，点柱子重绘不再播
+    st.drawn = true;
     el.innerHTML = Charts.bars(st.data, o);
   }
 
@@ -146,7 +162,7 @@
 
   function paintCharts() {
     Object.keys(pendingCharts).forEach(function (id) {
-      chartState[id] = { data: pendingCharts[id].data, opts: pendingCharts[id].opts, active: -1 };
+      chartState[id] = { data: pendingCharts[id].data, opts: pendingCharts[id].opts, active: -1, drawn: false };
       drawChart(id);
     });
     pendingCharts = {};
@@ -753,19 +769,23 @@
     /* KPI */
     var kpis = '<div class="grid kpis">' +
       '<div class="kpi"><div class="kpi-label"><i class="dot"></i>本月已收</div>' +
-      '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' + money(mPaid) + '</div>' +
+      '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + mPaid + '" data-money="1">' + money(mPaid) + '</span></div>' +
       '<div class="kpi-foot">本月 <b>' + mOrders.length + '</b> 单</div></div>' +
 
       '<div class="kpi k-amber"><div class="kpi-label"><i class="dot"></i>待收金额</div>' +
-      '<div class="kpi-value"><span class="cur">¥</span>' + money(unpaid) + '</div>' +
+      '<div class="kpi-value"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + unpaid + '" data-money="1">' + money(unpaid) + '</span></div>' +
       '<div class="kpi-foot">' + (unpaid > 0 ? '这笔钱还没到账' : '账款已清') + '</div></div>' +
 
       '<div class="kpi k-cyan"><div class="kpi-label"><i class="dot"></i>在打单子</div>' +
-      '<div class="kpi-value plain">' + (doing.length + todo.length) + ' <span style="font-size:14px;color:var(--dim-2);font-weight:400">单</span></div>' +
+      '<div class="kpi-value plain"><span class="num" data-count="' + (doing.length + todo.length) + '">' +
+      (doing.length + todo.length) + '</span> <span style="font-size:14px;color:var(--dim-2);font-weight:400">单</span></div>' +
       '<div class="kpi-foot">待开打 <b>' + todo.length + '</b> · 进行中 <b>' + doing.length + '</b></div></div>' +
 
       '<div class="kpi k-green"><div class="kpi-label"><i class="dot"></i>今日进账</div>' +
-      '<div class="kpi-value"><span class="cur">¥</span>' + money(todaySum) + '</div>' +
+      '<div class="kpi-value"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + todaySum + '" data-money="1">' + money(todaySum) + '</span></div>' +
       '<div class="kpi-foot">累计 <b>' + orders.length + '</b> 单 · 已收 ¥' + money(sum(orders, receivedOf)) + '</div></div>' +
       '</div>';
 
@@ -1952,16 +1972,19 @@
 
     return rangeSegHTML() + '<div class="grid kpis">' +
       '<div class="kpi"><div class="kpi-label"><i class="dot"></i>' + rangeName() + '收款</div>' +
-      '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' + money(income) + '</div>' +
+      '<div class="kpi-value" style="color:var(--accent-2)"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + income + '" data-money="1">' + money(income) + '</span></div>' +
       '<div class="kpi-foot">按收款日 · 共 ' + paidInRange.count + ' 笔</div></div>' +
       '<div class="kpi k-amber"><div class="kpi-label"><i class="dot"></i>应收账款</div>' +
-      '<div class="kpi-value"><span class="cur">¥</span>' + money(unpaid) + '</div>' +
+      '<div class="kpi-value"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + unpaid + '" data-money="1">' + money(unpaid) + '</span></div>' +
       '<div class="kpi-foot">收款率 <b>' + payRate.toFixed(0) + '%</b></div></div>' +
       '<div class="kpi k-cyan"><div class="kpi-label"><i class="dot"></i>平均客单价</div>' +
-      '<div class="kpi-value plain"><span class="cur">¥</span>' + money(avg) + '</div>' +
+      '<div class="kpi-value plain"><span class="cur">¥</span>' +
+      '<span class="num" data-count="' + avg.toFixed(2) + '" data-money="1">' + money(avg) + '</span></div>' +
       '<div class="kpi-foot">共 <b>' + orders.length + '</b> 单</div></div>' +
       '<div class="kpi k-green"><div class="kpi-label"><i class="dot"></i>已完成</div>' +
-      '<div class="kpi-value plain">' + doneCount + '</div>' +
+      '<div class="kpi-value plain"><span class="num" data-count="' + doneCount + '">' + doneCount + '</span></div>' +
       '<div class="kpi-foot">在打 / 待开 <b>' + (orders.length - doneCount) + '</b></div></div>' +
       '</div>' +
 
@@ -2475,7 +2498,22 @@
       try { return new Blob([Store.exportJSON()]).size; } catch (e) { return 0; }
     })();
 
+    var mot = motionLevel();
+    var motionSeg = [['full', '完整'], ['lite', '精简'], ['off', '关闭']].map(function (m) {
+      return '<button type="button" data-act="set-motion" data-v="' + m[0] + '"' +
+        (mot === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>';
+    }).join('');
+
     return '<div class="card">' +
+      '<div class="card-h"><h3>界面动效</h3><span class="card-h-sub">手机上卡就调低一档</span></div>' +
+      '<div class="set-row"><div style="min-width:0"><div class="set-t">动效强度</div>' +
+      '<div class="set-s">完整：侧栏滑块、切页模糊、数字滚动、图表生长<br>' +
+      '精简：只留快速过渡，不模糊、不滚动数字<br>' +
+      '关闭：所有切换都是瞬间完成</div></div>' +
+      '<div class="spacer"></div><div class="seg" id="motionSeg">' + motionSeg + '</div></div>' +
+      '</div>' +
+
+      '<div class="card" style="margin-top:14px">' +
       '<div class="card-h"><h3>数据备份</h3><span class="card-h-sub">数据只在本机，建议定期导出一份</span></div>' +
       '<div class="set-row"><div><div class="set-t">局域网同步</div>' +
       '<div class="set-s">手机、平板、电脑连同一个 WiFi 直接互传，可选覆盖或合并</div></div>' +
@@ -2893,6 +2931,133 @@
   /* ==========================================================
      渲染 + 事件
      ========================================================== */
+  /* ---------------- 动效：导航滑块 / 数字滚动 / 行反馈 ---------------- */
+  var pillReady = false, indReady = false;
+
+  /** 侧边栏选中块跟过去（首帧/关闭动效时直接跳） */
+  function moveNavPill(instant) {
+    var nav = document.getElementById('sideNav');
+    var pill = document.getElementById('navPill');
+    if (!nav || !pill) return;
+    var act = nav.querySelector('.nav-item.active');
+    if (!act || getComputedStyle(nav).display === 'none') { pill.style.opacity = '0'; return; }
+    var jump = instant || !pillReady || !motionOn();
+    if (jump) pill.style.transition = 'none';
+    pill.style.transform = 'translateY(' + act.offsetTop + 'px)';
+    pill.style.height = act.offsetHeight + 'px';
+    pill.style.opacity = '1';
+    if (jump) { void pill.offsetWidth; pill.style.transition = ''; }
+    pillReady = true;
+  }
+
+  /** 手机底栏那根短横线 */
+  function moveTabInd(instant) {
+    var bar = document.getElementById('tabbar');
+    var ind = document.getElementById('tabInd');
+    if (!bar || !ind) return;
+    if (getComputedStyle(bar).display === 'none') return;   // 桌面隐藏（fixed 元素的 offsetParent 恒为 null，不能用它判断）
+    var act = bar.querySelector('a.active');
+    if (!act) { ind.style.opacity = '0'; return; }
+    var jump = instant || !indReady || !motionOn();
+    if (jump) ind.style.transition = 'none';
+    ind.style.transform = 'translateX(' + (act.offsetLeft + act.offsetWidth / 2 - 13) + 'px)';
+    ind.style.opacity = '1';
+    if (jump) { void ind.offsetWidth; ind.style.transition = ''; }
+    indReady = true;
+  }
+
+  /** 卡片错落入场：给前几个子块排个延迟 */
+  function staggerView(v) {
+    if (!motionFull()) return;
+    var kids = v.children;
+    if (!kids.length) return;
+    v.classList.add('stagger');
+    for (var i = 0; i < kids.length && i < 8; i++) {
+      kids[i].style.setProperty('--d', (Math.min(i, 6) * 45) + 'ms');
+    }
+    setTimeout(function () { v.classList.remove('stagger'); }, 760);
+  }
+
+  /** KPI 数字从 0 滚到目标值 */
+  function animateCounts(root) {
+    if (!motionFull() || !root) return;
+    var els = root.querySelectorAll('[data-count]');
+    if (!els.length) return;
+    var dur = 460;
+    Array.prototype.forEach.call(els, function (el) {
+      var target = parseFloat(el.getAttribute('data-count')) || 0;
+      if (!target) return;
+      var isMoney = el.getAttribute('data-money') === '1';
+      var fmt = function (n) { return isMoney ? money(n) : String(n); };
+      var finalTxt = isMoney ? money(target) : String(target);
+      // 页面在后台、rAF 被挂起时兜底，别让数字停在 0
+      setTimeout(function () { if (el.textContent !== finalTxt) el.textContent = finalTxt; }, dur + 140);
+      if (typeof document !== 'undefined' && document.hidden) { el.textContent = finalTxt; return; }
+      var t0 = 0;
+      function step(ts) {
+        if (!t0) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        var e = 1 - Math.pow(1 - p, 3);
+        var val = Math.round(target * e);
+        if (p < 1) {
+          el.textContent = fmt(val);
+          requestAnimationFrame(step);
+        } else {
+          el.textContent = isMoney ? money(target) : String(target);
+        }
+      }
+      el.textContent = fmt(0);
+      requestAnimationFrame(step);
+    });
+  }
+
+  /** 收款 / 退款后：行闪一下 + 金额上浮 */
+  function flashRow(id, amount, good) {
+    if (!motionOn()) return;
+    var row = document.querySelector('.order-row[data-id="' + id + '"]');
+    if (!row) return;
+    row.classList.remove('row-pulse');
+    void row.offsetWidth;
+    row.classList.add('row-pulse');
+    var anchor = row.querySelector('.or-amount');
+    if (anchor && amount) {
+      var f = document.createElement('span');
+      f.className = 'money-float' + (good ? '' : ' out');
+      f.textContent = (good ? '+¥' : '-¥') + money(Math.abs(amount));
+      anchor.appendChild(f);
+      setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 1000);
+    }
+  }
+
+  /** 行 + 状态章轻轻跳一下 */
+  function pulseOrderRow(id) {
+    if (!motionOn()) return;
+    var row = document.querySelector('.order-row[data-id="' + id + '"]');
+    if (!row) return;
+    row.classList.remove('row-pulse');
+    void row.offsetWidth;
+    row.classList.add('row-pulse');
+    var chip = row.querySelector('.chip-btn');
+    if (chip) {
+      chip.classList.remove('chip-pulse');
+      void chip.offsetWidth;
+      chip.classList.add('chip-pulse');
+    }
+  }
+
+  /** 顶栏滚动后浮起 */
+  var topbarOn = false;
+  function syncTopbar() {
+    var tb = document.querySelector('.topbar');
+    if (!tb) return;
+    var v = document.getElementById('view');
+    var y = Math.max(window.scrollY || 0, v ? (v.scrollTop || 0) : 0);
+    var on = y > 6;
+    if (on === topbarOn) return;
+    topbarOn = on;
+    tb.classList.toggle('is-scrolled', on);
+  }
+
   function render(opts) {
     opts = opts || {};
     var t = TITLES[ui.tab] || TITLES.dashboard;
@@ -2911,22 +3076,28 @@
     });
     syncAllCsel();
     paintCharts();
+    moveNavPill(!opts.animate);
+    moveTabInd(!opts.animate);
 
     if (opts.animate) {
       v.classList.remove('tab-in');
       void v.offsetWidth;           // 强制重排，动画才会重放
       v.classList.add('tab-in');
+      staggerView(v);
     }
+    animateCounts(v);
 
     var y = typeof opts.scroll === 'number' ? opts.scroll : 0;
     try { window.scrollTo(0, y); } catch (e) { /* 某些环境不支持 */ }
     v.scrollTop = y;
+    syncTopbar();
   }
 
   function switchTab(tab) {
     if (!TITLES[tab]) return;
     if (tab === ui.tab) { render({ scroll: 0 }); return; }   // 再点当前 tab：回到顶部
-    ui.scroll[ui.tab] = window.scrollY || 0;
+    var vv = document.getElementById('view');
+    ui.scroll[ui.tab] = Math.max(window.scrollY || 0, vv ? (vv.scrollTop || 0) : 0);
     ui.tab = tab;
     render({ scroll: ui.scroll[tab] || 0, animate: true });
   }
@@ -3113,6 +3284,7 @@
           toast(so.customer + ' → ' + STATUS_TEXT[nv], nv === 'done');
           render();
           refreshStatusChip(id);
+          pulseOrderRow(id);
         } else {
           closeStatusMenu();
         }
@@ -3289,6 +3461,15 @@
         });
         var tag = $('#repTag');
         if (tag) tag.style.display = (el.getAttribute('data-v') === '0') ? 'none' : '';
+        break;
+      }
+
+      case 'set-motion': {
+        var mv = el.getAttribute('data-v');
+        Store.setMotion(mv);
+        applyMotion();
+        render();
+        toast('动效：' + ({ full: '完整', lite: '精简', off: '关闭' }[mv] || mv), true);
         break;
       }
 
@@ -3536,6 +3717,7 @@
         closeModal();
         toast(isPaid(after) ? '已收齐 ¥' + money(totalOf(after)) + '，结清' : '已收 ¥' + money(add) + '，还欠 ¥' + money(unpaidOf(after)), true);
         render();
+        flashRow(id, add, true);
         break;
       }
 
@@ -3575,6 +3757,7 @@
           Store.updateOrder(id, { received: full ? 0 : tt, paidAt: full ? '' : todayStr() });
           toast(full ? '已改为未收款' : '已标记全部收款 ¥' + money(tt), !full);
           render();
+          flashRow(id, tt, !full);
         }
         break;
       }
@@ -3584,9 +3767,19 @@
         var od = Store.getOrder(id);
         if (!od) break;
         if (confirm('把「' + od.customer + ' · ¥' + money(totalOf(od)) + '」移到回收站？\n30 天内都能在设置里找回。')) {
-          Store.deleteOrder(id);
-          toast('已删除');
-          render();
+          var dro = document.querySelector('.order-row[data-id="' + id + '"]');
+          if (dro && motionOn()) {
+            dro.classList.add('row-out');
+            setTimeout(function () {
+              Store.deleteOrder(id);
+              toast('已删除');
+              render();
+            }, 180);
+          } else {
+            Store.deleteOrder(id);
+            toast('已删除');
+            render();
+          }
         }
         break;
       }
@@ -3979,6 +4172,31 @@
   if (!Store.storageOK) {
     setTimeout(function () { toast('浏览器禁用了本地存储，数据可能无法保存'); }, 600);
   }
+  applyMotion();
+
+  /* 顶栏毛玻璃：窗口滚（手机）和 .view 滚（桌面）都要管 */
+  (function bindScrollFx() {
+    var raf = 0;
+    function onScroll() {
+      if (raf) return;
+      raf = requestAnimationFrame(function () { raf = 0; syncTopbar(); });
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    var vEl = document.getElementById('view');
+    if (vEl) vEl.addEventListener('scroll', onScroll, { passive: true });
+  })();
+
+  /* 窗口尺寸变化：滑块重新定位（不播放动画） */
+  var rzPill;
+  window.addEventListener('resize', function () {
+    clearTimeout(rzPill);
+    rzPill = setTimeout(function () {
+      moveNavPill(true);
+      moveTabInd(true);
+      syncTopbar();
+    }, 120);
+  });
+
   // 写不进本地时要让用户当场知道，别等他以为记上了
   var lastErrAt = 0;
   Store.onError(function (msg) {

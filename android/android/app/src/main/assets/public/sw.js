@@ -1,7 +1,7 @@
 /* A9代驾小助手 · Service Worker
    目的：装到主屏幕后完全离线可用，顺带绕开托管平台的「访问提示中间页」。
    发版时只需改 VERSION，旧缓存会在 activate 时清掉。 */
-const VERSION = '1.5.8';
+const VERSION = '1.6.0';
 const CACHE = 'a9-v' + VERSION;
 
 const ASSETS = [
