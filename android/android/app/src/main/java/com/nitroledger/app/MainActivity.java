@@ -2,6 +2,7 @@ package com.nitroledger.app;
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import androidx.core.view.WindowCompat;
@@ -38,6 +39,13 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             if (webView != null) {
                 webView.setBackgroundColor(Color.parseColor(BG));
+                // 当成本地 App：关掉 WebView 的缩放（双指捏合不再放大）
+                WebSettings ws = webView.getSettings();
+                ws.setSupportZoom(false);
+                ws.setBuiltInZoomControls(false);
+                ws.setDisplayZoomControls(false);
+                ws.setTextZoom(100);
+                webView.setInitialScale(0);
             }
         }
     }

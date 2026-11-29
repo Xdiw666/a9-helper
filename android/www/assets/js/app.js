@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.4';
+  var APP_VERSION = '1.6.5';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -3028,12 +3028,25 @@
     v.scrollTop = y;
   }
 
+  var tabSeq = 0;
   function switchTab(tab) {
     if (!TITLES[tab]) return;
     // 切页一律回到最顶上，不保留、也不播放滚动动画
     if (tab === ui.tab) { render({ scroll: 0 }); return; }
     ui.tab = tab;
-    render({ scroll: 0, animate: true });
+    // 先把高亮和滑块动起来（几乎不耗时），让动画先提交到合成线程；
+    // 整页重建放在下一帧，否则重建那几百毫秒会把滑块动画一起拖住
+    document.querySelectorAll('[data-tab]').forEach(function (el) {
+      el.classList.toggle('active', el.getAttribute('data-tab') === tab);
+    });
+    moveNavPill(false);
+    moveTabInd(false);
+    if (isHeadlessDom()) { render({ scroll: 0, animate: true }); return; }
+    var seq = ++tabSeq;
+    requestAnimationFrame(function () {
+      if (seq !== tabSeq) return;          // 这期间又点了别的 tab
+      render({ scroll: 0, animate: true });
+    });
   }
 
   /* ---------------- 点击水波纹 ---------------- */
@@ -4104,6 +4117,19 @@
       if (e.target !== vEl || e.animationName !== 'tabInFx') return;
       vEl.classList.remove('tab-in');
     });
+  })();
+
+  /* 禁止双指/双击缩放：viewport 对安卓生效，iOS 只认手势事件 */
+  (function lockZoom() {
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) {
+      document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
+    });
+    var ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua)) {
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches.length > 1) e.preventDefault();
+      }, { passive: false });
+    }
   })();
 
   /* 窗口尺寸变化：滑块重新归位（不播放动画） */

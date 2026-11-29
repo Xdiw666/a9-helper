@@ -398,6 +398,17 @@ function createWindow() {
     }
   });
 
+  // 当成本地 App：不让 Ctrl+滚轮 / 手势把界面缩放
+  try {
+    win.webContents.setVisualZoomLevelLimits(1, 1);
+    win.webContents.setZoomFactor(1);
+    win.webContents.on('zoom-changed', () => { win.webContents.setZoomFactor(1); });
+  } catch (e) { /* 老版本 API 不存在就算了 */ }
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (!input.control && !input.meta) return;
+    if (input.key === '+' || input.key === '=' || input.key === '-' || input.key === '0') _e.preventDefault();
+  });
+
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     log('did-fail-load ' + code + ' ' + desc + ' ' + url);
   });

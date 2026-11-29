@@ -102,7 +102,8 @@ html,body{
   -webkit-touch-callout:none;      /* 长按不弹「拷贝/查询」 */
   -webkit-tap-highlight-color:transparent;
   overscroll-behavior:none;        /* 去掉边缘回弹光晕、下拉刷新 */
-  touch-action:manipulation;       /* 去掉双击缩放和 300ms 延迟，双指缩放仍保留 */
+  touch-action:pan-x pan-y;        /* 只允许平移：双击与双指捏合都不放大，像个 App */
+  -webkit-text-size-adjust:100%;
   cursor:default;
 }
 input,textarea,select,[contenteditable="true"]{
@@ -407,57 +408,30 @@ a.btn{text-decoration:none;}
 /* ---------- 布局 ---------- */
 .app{display:flex;height:100%;}
 
-/* 侧边栏：液态玻璃（多层渐变 + 强模糊 + 边缘折射 + 内高光） */
 .sidebar{
   width:224px;flex:0 0 224px;
   display:flex;flex-direction:column;
   padding:20px 14px;
+  border-right:1px solid var(--line);
+  /* 侧栏背后就是页面底色，模糊没有意义；去掉 backdrop-filter 后
+     滑块/按压动画才能独立合成，不然每一帧都要重绘整条侧栏 */
+  background:linear-gradient(180deg,rgba(15,20,29,.96),rgba(8,11,16,.90));
   position:relative;z-index:20;
-  border-right:1px solid rgba(255,255,255,.075);
-  background:
-    /* 顶部斜向反光 */
-    linear-gradient(168deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.05) 26%, rgba(255,255,255,0) 50%),
-    /* 左上冷光、右下暖光：玻璃后面的色散 */
-    radial-gradient(140% 64% at 0% -6%, rgba(120,180,255,.16), transparent 60%),
-    radial-gradient(115% 60% at 100% 104%, rgba(255,106,26,.20), transparent 64%),
-    radial-gradient(85% 42% at 46% 46%, rgba(255,255,255,.05), transparent 72%),
-    /* 玻璃本体 */
-    linear-gradient(180deg, rgba(19,25,36,.76), rgba(8,11,16,.90));
-  -webkit-backdrop-filter:blur(32px) saturate(190%);
-  backdrop-filter:blur(32px) saturate(190%);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.13),
-    inset 1px 0 0 rgba(255,255,255,.05),
-    inset -1px 0 0 rgba(255,255,255,.045),
-    inset 0 -70px 100px rgba(0,0,0,.32),
-    18px 0 50px rgba(0,0,0,.38);
 }
-/* 一层薄薄的高光带，压在内容下面，像玻璃表面的反射 */
-.sidebar::before{
-  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.02) 92px, transparent 190px),
-    linear-gradient(112deg, transparent 12%, rgba(255,255,255,.075) 30%, transparent 44%);
-}
-.sidebar > *{position:relative;z-index:1;}
 .sidebar::after{
-  content:"";position:absolute;top:0;right:-1px;width:1px;height:100%;z-index:2;
-  background:linear-gradient(180deg,transparent,rgba(255,106,26,.42),rgba(29,227,255,.22),transparent);
-  opacity:.6;
+  content:"";position:absolute;top:0;right:-1px;width:1px;height:100%;
+  background:linear-gradient(180deg,transparent,rgba(255,106,26,.35),rgba(29,227,255,.18),transparent);
+  opacity:.55;
 }
 
 .brand{display:flex;align-items:center;gap:11px;padding:2px 8px 20px;}
 .brand-mark{
-  width:38px;height:38px;flex:0 0 38px;border-radius:12px;
+  width:38px;height:38px;flex:0 0 38px;border-radius:11px;
   display:grid;place-items:center;
   font-family:var(--mono);font-weight:700;font-size:14px;letter-spacing:-.5px;
   color:#12070a;
-  background:linear-gradient(150deg,#ffb877,#ff6a1a 52%,#ff4a12);
-  border:1px solid rgba(255,255,255,.22);
-  box-shadow:
-    0 8px 22px rgba(255,106,26,.34),
-    inset 0 1px 1px rgba(255,255,255,.6),
-    inset 0 -7px 14px rgba(170,40,0,.35);
+  background:linear-gradient(140deg,#ff9350,#ff5b1a 55%,#ff3d15);
+  box-shadow:0 6px 20px rgba(255,106,26,.35), inset 0 1px 0 rgba(255,255,255,.4);
 }
 .brand-text{min-width:0;}
 .brand-name{font-size:16px;font-weight:700;letter-spacing:.4px;line-height:1.15;}
@@ -466,7 +440,7 @@ a.btn{text-decoration:none;}
 .nav{display:flex;flex-direction:column;gap:3px;}
 .nav-item{
   display:flex;align-items:center;gap:11px;cursor:pointer;
-  padding:10px 12px;border-radius:14px;
+  padding:10px 12px;border-radius:11px;
   color:var(--dim);font-size:14.5px;font-weight:500;
   transition:background .16s,color .16s,transform .16s;
   border:1px solid transparent;
@@ -480,7 +454,7 @@ a.btn{text-decoration:none;}
   box-shadow:inset 0 0 22px rgba(255,106,26,.10);
 }
 .nav-item.active svg{stroke:var(--accent-2);opacity:1;}
-.sidebar-foot{margin-top:auto;padding:14px 10px 0;border-top:1px solid rgba(255,255,255,.055);}
+.sidebar-foot{margin-top:auto;padding:14px 10px 0;border-top:1px solid var(--line);}
 .sidebar-foot .hint{font-size:11.5px;color:var(--dim-2);line-height:1.6;}
 .sidebar-foot .hint b{color:var(--dim);font-weight:600;}
 
@@ -1306,21 +1280,10 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
 /* ── 侧边栏滑块 ── */
 .nav{position:relative;}
 .nav-pill{
-  position:absolute;left:0;right:0;top:0;height:0;border-radius:14px;opacity:0;
+  position:absolute;left:0;right:0;top:0;height:0;border-radius:11px;opacity:0;
+  background:linear-gradient(90deg,rgba(255,106,26,.16),rgba(255,106,26,.03));
+  border:1px solid rgba(255,106,26,.26);
   pointer-events:none;z-index:0;
-  /* 液态玻璃块：顶部高光、底部暖色沉积、外圈柔和投影 */
-  background:
-    /* 橙玻璃：顶部白光只是薄薄一层，主体让橙色透出来（不是白玻璃） */
-    linear-gradient(180deg, rgba(255,255,255,.24) 0%, rgba(255,150,90,.15) 34%, rgba(255,106,26,.32) 100%),
-    radial-gradient(95% 120% at 50% -12%, rgba(255,200,160,.32), transparent 64%);
-  border:1px solid rgba(255,255,255,.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.55),
-    inset 0 0 14px rgba(255,255,255,.07),
-    inset 0 -11px 22px rgba(255,80,0,.15),
-    0 9px 22px rgba(0,0,0,.34),
-    0 0 0 1px rgba(255,106,26,.12);
-  /* 故意不用 backdrop-filter：滑块每帧都在动，实时模糊会拖慢合成（渐变足够像玻璃） */
   /* 只动 transform，height 不做过渡：高度变化会触发布局，那才是掉帧来源 */
   transition:transform .26s cubic-bezier(.22,.9,.3,1),opacity .18s;
   will-change:transform;
@@ -1353,28 +1316,28 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
       —— 过渡曲线按当前状态取，所以 :active 里要另写一份更快的 transition */
 .nav-item{
   transform:translateZ(0);
-  transition:background .16s,color .16s,
-             transform .32s cubic-bezier(.34,1.5,.5,1),
-             box-shadow .32s cubic-bezier(.34,1.5,.5,1);
+  /* 只让 transform 走动画（合成层内完成）；背景和阴影瞬时切换，
+     少一次逐帧重绘，滑块同时在动时就不打架了 */
+  transition:transform .32s cubic-bezier(.34,1.5,.5,1);
 }
 .nav-item:active{
   /* 保留 translateZ(0)，否则按下瞬间会掉出合成层、反而抖一下 */
   transform:translateZ(0) scale(.96);
   background:rgba(255,255,255,.055);
   box-shadow:inset 0 3px 9px rgba(0,0,0,.55),inset 0 -1px 0 rgba(255,255,255,.05);
-  transition:background .06s,transform .1s cubic-bezier(.4,0,.7,1),box-shadow .1s ease;
+  transition:transform .1s cubic-bezier(.4,0,.7,1);
 }
 .nav-item.active:active{background:rgba(255,106,26,.1);}
 
 .tabbar a{
   transform:translateZ(0);
-  transition:color .16s,transform .32s cubic-bezier(.34,1.5,.5,1),box-shadow .32s cubic-bezier(.34,1.5,.5,1);
+  transition:color .16s,transform .32s cubic-bezier(.34,1.5,.5,1);
 }
 .tabbar a:active{
   transform:translateZ(0) scale(.96);
   background:rgba(255,255,255,.05);
   box-shadow:inset 0 2px 8px rgba(0,0,0,.5);
-  transition:transform .1s cubic-bezier(.4,0,.7,1),box-shadow .1s ease,background .06s;
+  transition:transform .1s cubic-bezier(.4,0,.7,1);
 }
 
 /* 侧栏/底栏不装水波纹了，去掉为它服务的裁剪，缩放时不用再算圆角裁切 */
