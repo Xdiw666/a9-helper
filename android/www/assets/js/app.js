@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.5';
+  var APP_VERSION = '1.6.6';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -1159,6 +1159,14 @@
   var listSeq = 0;
   var ORDER_FIRST = 14, ORDER_STEP = 18;
 
+  /* 补剩余列表：优先等浏览器空闲（不跟切页动画抢帧），不支持就退回下一帧 */
+  function whenIdle(fn) {
+    if (typeof window.requestIdleCallback === 'function') {
+      return window.requestIdleCallback(fn, { timeout: 220 });
+    }
+    return requestAnimationFrame(fn);
+  }
+
   function refreshOrderList() {
     var list = filteredOrders();
     var wrap = $('#orderList');
@@ -1168,19 +1176,19 @@
       wrap.innerHTML = '<div class="empty" style="padding:44px 20px"><div class="e-ico">' + ICON_EMPTY + '</div>' +
         '<h4>没有符合条件的记录</h4><p>换个筛选条件，或者记一单新的。</p></div>';
     } else {
-      var rows = list.map(orderRowHTML);
-      if (isHeadlessDom() || rows.length <= ORDER_FIRST) {
-        wrap.innerHTML = rows.join('');
+      // 注意：先 slice 再 map —— 只拼首屏那几行，别把几百行的字符串白拼一遍
+      if (isHeadlessDom() || list.length <= ORDER_FIRST) {
+        wrap.innerHTML = list.map(orderRowHTML).join('');
       } else {
-        wrap.innerHTML = rows.slice(0, ORDER_FIRST).join('');
+        wrap.innerHTML = list.slice(0, ORDER_FIRST).map(orderRowHTML).join('');
         var i = ORDER_FIRST;
         var pump = function () {
           if (seq !== listSeq) return;                  // 期间又渲染过一次，这批作废
           var el = document.getElementById('orderList');
           if (!el) return;
-          el.insertAdjacentHTML('beforeend', rows.slice(i, i + ORDER_STEP).join(''));
+          el.insertAdjacentHTML('beforeend', list.slice(i, i + ORDER_STEP).map(orderRowHTML).join(''));
           i += ORDER_STEP;
-          if (i < rows.length) requestAnimationFrame(pump);
+          if (i < list.length) whenIdle(pump);
         };
         requestAnimationFrame(pump);
       }
@@ -1276,14 +1284,33 @@
     }).join('');
   }
 
-  function refreshCustGrid() {
+  /* 客户卡片同样分片：人一多，一次性拼几十张也会卡 */
+  var custSeq = 0;
+  var CUST_FIRST = 12, CUST_STEP = 12;
+
+  function refreshCustGrid(groups) {
     var wrap = $('#custGrid');
     if (!wrap) return;
-    var list = custFiltered(customerGroups(Store.orders()));
-    wrap.innerHTML = list.length
-      ? custCardsHTML(list)
-      : '<div class="empty" style="padding:40px 12px"><div class="e-ico">' + ICON_EMPTY + '</div>' +
+    var list = custFiltered(groups || customerGroups(Store.orders()));
+    var seq = ++custSeq;
+    if (!list.length) {
+      wrap.innerHTML = '<div class="empty" style="padding:40px 12px"><div class="e-ico">' + ICON_EMPTY + '</div>' +
         '<h4>没搜到这个人</h4><p>换个昵称，或者搜手机号后四位试试。</p></div>';
+    } else if (isHeadlessDom() || list.length <= CUST_FIRST) {
+      wrap.innerHTML = custCardsHTML(list);
+    } else {
+      wrap.innerHTML = custCardsHTML(list.slice(0, CUST_FIRST));
+      var i = CUST_FIRST;
+      var pump = function () {
+        if (seq !== custSeq) return;
+        var el = document.getElementById('custGrid');
+        if (!el) return;
+        el.insertAdjacentHTML('beforeend', custCardsHTML(list.slice(i, i + CUST_STEP)));
+        i += CUST_STEP;
+        if (i < list.length) whenIdle(pump);
+      };
+      requestAnimationFrame(pump);
+    }
     var cnt = $('#custCount');
     if (cnt) cnt.textContent = list.length + ' 位';
   }
@@ -1312,7 +1339,7 @@
       '<input id="cq" placeholder="搜昵称 / 手机号 / 微信 / 游戏账号" value="' + esc(ui.cq) + '"></div>' +
       '<span class="card-h-sub" id="custCount" style="margin-left:auto">' + shown.length + ' 位</span></div>' +
 
-      '<div class="cust-grid" id="custGrid">' + custCardsHTML(shown) + '</div>';
+      '<div class="cust-grid" id="custGrid"></div>';
   }
 
   /* ---------------- 客户改名 ---------------- */
@@ -2952,14 +2979,18 @@
     try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
   }
 
+  var pillTab = '';
   /** 侧边栏选中块滑过去（首帧、缩放、减少动效时直接归位） */
   function moveNavPill(instant) {
     var nav = document.getElementById('sideNav');
     var pill = document.getElementById('navPill');
     if (!nav || !pill) return;
-    if (getComputedStyle(nav).display === 'none') { pill.style.opacity = '0'; return; }
+    // tab 没变就别再算了：读 offsetTop/offsetHeight 会强制整页布局，
+    // 在几十单的页面上（改状态、收款后重绘）这笔开销很不划算
+    if (!instant && pillTab === ui.tab) return;
+    if (getComputedStyle(nav).display === 'none') { pill.style.opacity = '0'; pillTab = ''; return; }
     var act = nav.querySelector('.nav-item.active');
-    if (!act) { pill.style.opacity = '0'; return; }
+    if (!act) { pill.style.opacity = '0'; pillTab = ''; return; }
     var jump = instant || !pillReady || reduceMotion();
     if (jump) pill.style.transition = 'none';
     pill.style.transform = 'translateY(' + act.offsetTop + 'px)';
@@ -2967,15 +2998,18 @@
     pill.style.opacity = '1';
     if (jump) { void pill.offsetWidth; pill.style.transition = ''; }
     pillReady = true;
+    pillTab = ui.tab;
   }
 
+  var indTab = '';
   /** 手机底栏那根短横线 */
   function moveTabInd(instant) {
     var bar = document.getElementById('tabbar');
     var ind = document.getElementById('tabInd');
     if (!bar || !ind) return;
+    if (!instant && indTab === ui.tab) return;
     // fixed 元素的 offsetParent 恒为 null，判断显示与否只能用计算样式
-    if (getComputedStyle(bar).display === 'none') { ind.style.opacity = '0'; return; }
+    if (getComputedStyle(bar).display === 'none') { ind.style.opacity = '0'; indTab = ''; return; }
     var act = bar.querySelector('a.active');
     if (!act) { ind.style.opacity = '0'; return; }
     var jump = instant || !indReady || reduceMotion();
@@ -2984,6 +3018,30 @@
     ind.style.opacity = '1';
     if (jump) { void ind.offsetWidth; ind.style.transition = ''; }
     indReady = true;
+    indTab = ui.tab;
+  }
+
+  /* 切页动画：优先用 WAAPI 播，避免 `void offsetWidth` 那次整页强制布局
+     （90 单的列表上，这一下同步布局就是几十毫秒） */
+  function playTabIn(v) {
+    if (reduceMotion()) return;
+    if (v.animate) {
+      try {
+        if (v._tabAnim) v._tabAnim.cancel();
+        v._tabAnim = v.animate([
+          { opacity: 0, transform: 'translateY(9px) scale(.995)', filter: 'blur(3px)' },
+          { opacity: 1, filter: 'blur(0px)', offset: 0.55 },
+          { opacity: 1, transform: 'none', filter: 'none' }
+        ], { duration: 200, easing: 'cubic-bezier(.22,.9,.3,1)', fill: 'both' });
+        v._tabAnim.onfinish = function () {
+          if (v._tabAnim) { v._tabAnim.cancel(); v._tabAnim = null; }
+        };
+        return;
+      } catch (e) { /* 老内核退回 CSS 动画 */ }
+    }
+    v.classList.remove('tab-in');
+    void v.offsetWidth;
+    v.classList.add('tab-in');
   }
 
   var mainCache = null;
@@ -2992,19 +3050,17 @@
     return mainCache;
   }
 
-  function render(opts) {
-    opts = opts || {};
-    var t = TITLES[ui.tab] || TITLES.dashboard;
-    $('#pageTitle').textContent = t[0];
-    $('#pageSub').textContent = t[1];
-
-    var v = $('#view');
+  /** 只负责把当前 tab 的内容塞进 #view */
+  function fillView(v) {
     if (ui.tab === 'dashboard') v.innerHTML = viewDashboard();
-    else if (ui.tab === 'orders') { v.innerHTML = viewOrders(); refreshOrderList(); }
+    else if (ui.tab === 'orders') v.innerHTML = viewOrders();
     else if (ui.tab === 'customers') v.innerHTML = viewCustomers();
     else if (ui.tab === 'stats') v.innerHTML = viewStats();
     else v.innerHTML = viewSettings();
+  }
 
+  /** 内容进去之后的收尾：导航态、图表、滑块、动画、滚动归位、列表填充 */
+  function afterFill(v, opts, deferList) {
     document.querySelectorAll('[data-tab]').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-tab') === ui.tab);
     });
@@ -3013,10 +3069,14 @@
     moveNavPill(!opts.animate);
     moveTabInd(!opts.animate);
 
-    if (opts.animate) {
-      v.classList.remove('tab-in');
-      void v.offsetWidth;           // 强制重排，动画才会重放
-      v.classList.add('tab-in');
+    if (opts.animate) playTabIn(v);
+
+    // 列表再缓一帧：把「建外壳」和「建列表」拆到两帧，单帧不会顶到 100ms
+    // 注意：不能写成 requestAnimationFrame(refreshCustGrid) —— rAF 会把时间戳当第一个参数传进去
+    if (ui.tab === 'orders') {
+      if (deferList) requestAnimationFrame(function () { refreshOrderList(); }); else refreshOrderList();
+    } else if (ui.tab === 'customers') {
+      if (deferList) requestAnimationFrame(function () { refreshCustGrid(); }); else refreshCustGrid();
     }
 
     var y = typeof opts.scroll === 'number' ? opts.scroll : 0;
@@ -3026,6 +3086,33 @@
     try { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); }
     catch (e) { try { window.scrollTo(0, y); } catch (e2) { /* 忽略 */ } }
     v.scrollTop = y;
+  }
+
+  var renderSeq = 0;
+
+  function render(opts) {
+    opts = opts || {};
+    var t = TITLES[ui.tab] || TITLES.dashboard;
+    $('#pageTitle').textContent = t[0];
+    $('#pageSub').textContent = t[1];
+
+    var v = $('#view');
+
+    // 切页时拆帧：先把旧内容销毁（几十张卡片的销毁本身就要钱），
+    // 下一帧再建新内容，避免「销毁 + 构建」挤在同一帧里顶到一两百毫秒
+    if (opts.animate && !isHeadlessDom() && v.firstChild) {
+      var seq = ++renderSeq;
+      v.innerHTML = '';
+      requestAnimationFrame(function () {
+        if (seq !== renderSeq) return;
+        fillView(v);
+        afterFill(v, opts, true);
+      });
+      return;
+    }
+
+    fillView(v);
+    afterFill(v, opts, false);
   }
 
   var tabSeq = 0;
@@ -4137,6 +4224,7 @@
   window.addEventListener('resize', function () {
     clearTimeout(rzT);
     rzT = setTimeout(function () {
+      pillTab = ''; indTab = '';
       moveNavPill(true);
       moveTabInd(true);
     }, 120);

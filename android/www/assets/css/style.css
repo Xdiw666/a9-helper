@@ -1316,32 +1316,52 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
       —— 过渡曲线按当前状态取，所以 :active 里要另写一份更快的 transition */
 .nav-item{
   transform:translateZ(0);
-  /* 只让 transform 走动画（合成层内完成）；背景和阴影瞬时切换，
-     少一次逐帧重绘，滑块同时在动时就不打架了 */
-  transition:transform .32s cubic-bezier(.34,1.5,.5,1);
+  /* 底色和阴影都带一点渐变，按下/松手不会「啪」地跳色 */
+  transition:background .14s ease,box-shadow .16s ease,
+             transform .32s cubic-bezier(.34,1.5,.5,1);
 }
 .nav-item:active{
   /* 保留 translateZ(0)，否则按下瞬间会掉出合成层、反而抖一下 */
   transform:translateZ(0) scale(.96);
-  background:rgba(255,255,255,.055);
-  box-shadow:inset 0 3px 9px rgba(0,0,0,.55),inset 0 -1px 0 rgba(255,255,255,.05);
-  transition:transform .1s cubic-bezier(.4,0,.7,1);
+  background:rgba(255,255,255,.05);
+  box-shadow:inset 0 3px 9px rgba(0,0,0,.42),inset 0 -1px 0 rgba(255,255,255,.05);
+  transition:background .1s ease,box-shadow .1s ease,
+             transform .1s cubic-bezier(.4,0,.7,1);
 }
-.nav-item.active:active{background:rgba(255,106,26,.1);}
+/* 选中的那项底下已经有橙色块了：再叠白光和黑内阴影会显脏，
+   而且它一缩小，橙色块不动就会露出缝。所以这里只压一点暖光、不缩放 */
+.nav-item.active:active{
+  transform:translateZ(0);
+  background:rgba(255,106,26,.09);
+  box-shadow:inset 0 0 0 1px rgba(255,140,80,.32);
+  transition:background .12s ease,box-shadow .12s ease;
+}
 
 .tabbar a{
   transform:translateZ(0);
-  transition:color .16s,transform .32s cubic-bezier(.34,1.5,.5,1);
+  transition:color .16s,background .14s ease,box-shadow .16s ease,
+             transform .32s cubic-bezier(.34,1.5,.5,1);
 }
 .tabbar a:active{
   transform:translateZ(0) scale(.96);
   background:rgba(255,255,255,.05);
-  box-shadow:inset 0 2px 8px rgba(0,0,0,.5);
-  transition:transform .1s cubic-bezier(.4,0,.7,1);
+  box-shadow:inset 0 2px 8px rgba(0,0,0,.42);
+  transition:background .1s ease,box-shadow .1s ease,transform .1s cubic-bezier(.4,0,.7,1);
 }
 
 /* 侧栏/底栏不装水波纹了，去掉为它服务的裁剪，缩放时不用再算圆角裁切 */
 .nav-item,.tabbar a{overflow:visible;}
+
+/* 长列表：屏幕外的那几十行不参与布局和绘制（切页时少一大截渲染开销）。
+   contain-intrinsic-size 用 auto + 估算高度，滚动条不会因为估算不准而乱跳 */
+.order-row{
+  content-visibility:auto;
+  contain-intrinsic-size:auto 82px;
+}
+.cust-card{
+  content-visibility:auto;
+  contain-intrinsic-size:auto 136px;
+}
 
 /* ── 删单：先往右滑淡出，再重排 ── */
 @keyframes rowOutFx{to{opacity:0;transform:translateX(16px);}}
