@@ -461,14 +461,10 @@ a.btn{text-decoration:none;}
 
 .topbar{
   display:flex;align-items:center;gap:14px;
-  padding:16px 26px 14px;
-  max-width:1420px;width:100%;margin:0 auto;
+  /* 左右内边距跟内容区（max-width 1420 居中）对齐，顶栏自身铺满全宽，
+     不再用负向偏移造全宽背景——那会把文档撑宽，手机上直接横向错位 */
+  padding:16px max(26px, calc((100% - 1420px) / 2 + 26px)) 14px;
   position:sticky;top:0;z-index:30;
-  background:transparent;border-bottom:0;
-}
-/* 毛玻璃铺满整宽（内容区仍然居中），滚动时底下的内容会透上来 */
-.topbar::before{
-  content:"";position:absolute;top:0;bottom:0;left:-50vw;right:-50vw;z-index:-1;
   background:rgba(10,14,21,.62);
   -webkit-backdrop-filter:blur(20px) saturate(150%);
   backdrop-filter:blur(20px) saturate(150%);
@@ -1311,15 +1307,39 @@ input[type=number].inp::-webkit-inner-spin-button{-webkit-appearance:none;margin
 }
 .view.tab-in{animation:tabInFx .2s cubic-bezier(.22,.9,.3,1) both;}
 
-/* ── 侧栏 / 底栏的按下反馈（不再用水波纹，省得掉帧） ── */
+/* ── 侧栏 / 底栏：按压物理压缩 + 释放轻微超调回弹（不用水波纹） ──
+   两个要点：
+   1) translateZ(0) 把按钮提成独立合成层，缩放不再重绘文字/图标（掉帧主因）
+   2) 按下走「快压缩」曲线（.1s），松手走 overshoot 曲线（.34,1.5,.5,1）冲过 1 再落回
+      —— 过渡曲线按当前状态取，所以 :active 里要另写一份更快的 transition */
 .nav-item{
-  transition:background .14s,color .14s,transform .12s cubic-bezier(.22,.9,.3,1);
-  will-change:auto;
+  transform:translateZ(0);
+  transition:background .16s,color .16s,
+             transform .32s cubic-bezier(.34,1.5,.5,1),
+             box-shadow .32s cubic-bezier(.34,1.5,.5,1);
 }
-.nav-item:active{background:rgba(255,255,255,.075);transform:scale(.982);}
-.nav-item.active:active{background:rgba(255,106,26,.12);}
-.tabbar a:active{transform:scale(.9);}
-.tabbar a{transition:color .14s,transform .12s cubic-bezier(.22,.9,.3,1);}
+.nav-item:active{
+  /* 保留 translateZ(0)，否则按下瞬间会掉出合成层、反而抖一下 */
+  transform:translateZ(0) scale(.96);
+  background:rgba(255,255,255,.055);
+  box-shadow:inset 0 3px 9px rgba(0,0,0,.55),inset 0 -1px 0 rgba(255,255,255,.05);
+  transition:background .06s,transform .1s cubic-bezier(.4,0,.7,1),box-shadow .1s ease;
+}
+.nav-item.active:active{background:rgba(255,106,26,.1);}
+
+.tabbar a{
+  transform:translateZ(0);
+  transition:color .16s,transform .32s cubic-bezier(.34,1.5,.5,1),box-shadow .32s cubic-bezier(.34,1.5,.5,1);
+}
+.tabbar a:active{
+  transform:translateZ(0) scale(.96);
+  background:rgba(255,255,255,.05);
+  box-shadow:inset 0 2px 8px rgba(0,0,0,.5);
+  transition:transform .1s cubic-bezier(.4,0,.7,1),box-shadow .1s ease,background .06s;
+}
+
+/* 侧栏/底栏不装水波纹了，去掉为它服务的裁剪，缩放时不用再算圆角裁切 */
+.nav-item,.tabbar a{overflow:visible;}
 
 /* ── 删单：先往右滑淡出，再重排 ── */
 @keyframes rowOutFx{to{opacity:0;transform:translateX(16px);}}

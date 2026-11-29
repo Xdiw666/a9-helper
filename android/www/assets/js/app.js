@@ -107,7 +107,7 @@
   }
 
   var STATUS_TEXT = { todo: '待开打', doing: '进行中', done: '已完成' };
-  var APP_VERSION = '1.6.2';
+  var APP_VERSION = '1.6.3';
 
   /* 图表延迟绘制：先挂占位，插入 DOM 后按真实宽度画，保证字号 1:1 不被缩放 */
   var pendingCharts = {};
@@ -144,12 +144,42 @@
     return true;
   }
 
+  var chartRaf = 0;
+
+  /** 跑在纯 JS 环境（测试）时没有真实布局，量不到宽度，就同步画 */
+  function isHeadlessDom() {
+    try { return /jsdom/i.test(navigator.userAgent || ''); } catch (e) { return false; }
+  }
+
+  /* 图表不阻塞切页：要么放到下一帧，且先集中读宽度再集中写入
+     —— 原来每张图「读宽度→写 innerHTML→再读下一张」会反复强制重排，是点导航掉帧的主因之一 */
   function paintCharts() {
-    Object.keys(pendingCharts).forEach(function (id) {
+    var ids = Object.keys(pendingCharts);
+    if (!ids.length) return;
+    ids.forEach(function (id) {
       chartState[id] = { data: pendingCharts[id].data, opts: pendingCharts[id].opts, active: -1 };
-      drawChart(id);
     });
     pendingCharts = {};
+
+    function run() {
+      var jobs = ids.map(function (id) {
+        var el = document.querySelector('[data-chart="' + id + '"]');
+        return { id: id, el: el, w: el ? Math.max(240, Math.round(el.clientWidth || 300)) : 300 };
+      });
+      jobs.forEach(function (j) {
+        var st = chartState[j.id];
+        if (!st || !j.el) return;
+        var o = {}, k;
+        for (k in st.opts) if (Object.prototype.hasOwnProperty.call(st.opts, k)) o[k] = st.opts[k];
+        o.w = j.w;
+        o.active = st.active;
+        j.el.innerHTML = Charts.bars(st.data, o);
+      });
+    }
+
+    if (isHeadlessDom()) { run(); return; }
+    if (chartRaf) cancelAnimationFrame(chartRaf);
+    chartRaf = requestAnimationFrame(function () { chartRaf = 0; run(); });
   }
 
   /* ---------------- UI 状态 ---------------- */
